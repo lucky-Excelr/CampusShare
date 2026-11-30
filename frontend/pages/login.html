@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Login — CampusShare</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <link rel="stylesheet" href="../assets/css/components.css">
+</head>
+<body>
+  <main class="auth-wrapper">
+    <section class="auth-card">
+      <div class="mb-4" style="text-align:center;">
+        <div class="brand-logo" style="justify-content:center;font-size:26px;">
+          <span><span class="brand-campus">Campus</span><span class="brand-share">Share</span></span>
+        </div>
+        <p class="mt-2">Rent and share campus equipment with verified students.</p>
+      </div>
+
+      <div id="login-alert"></div>
+
+      <form id="login-form" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="email">College Email</label>
+          <input class="input" type="email" id="email" name="email" placeholder="aarav@campus.edu" required>
+          <div class="field-error" data-error-for="email"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="password">Password</label>
+          <input class="input" type="password" id="password" name="password" placeholder="Enter your password" required>
+          <div class="field-error" data-error-for="password"></div>
+        </div>
+
+        <div class="mb-3" style="text-align:right;">
+          <button type="button" id="show-forgot-btn" class="text-small" style="background:none;border:none;color:var(--primary);cursor:pointer;padding:0;">Forgot password?</button>
+        </div>
+
+        <button type="submit" id="login-submit" class="btn btn-primary btn-full">Log In</button>
+      </form>
+
+      <div id="forgot-password-panel" class="hidden">
+        <form id="forgot-password-form" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="forgot_email">College Email</label>
+            <input class="input" type="email" id="forgot_email" name="forgot_email" placeholder="aarav@campus.edu" required>
+          </div>
+          <button type="submit" id="forgot-submit" class="btn btn-primary btn-full">Send Reset Link</button>
+          <button type="button" id="back-to-login-btn" class="btn btn-secondary btn-full mt-2">Back to Login</button>
+        </form>
+      </div>
+
+      <div id="reset-password-panel" class="hidden">
+        <form id="reset-password-form" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="new_password">New Password (minimum 8 characters)</label>
+            <input class="input" type="password" id="new_password" name="new_password" placeholder="Enter a new password" required>
+          </div>
+          <button type="submit" id="reset-submit" class="btn btn-primary btn-full">Update Password</button>
+        </form>
+      </div>
+
+      <div class="mt-4" style="text-align:center;">
+        <p class="text-small">New on campus? <a href="register.html">Register with your College ID</a></p>
+        <p class="text-small"><a href="../../admin/login.html">Admin Login</a></p>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="../assets/js/auth.js"></script>
+</body>
+</html>

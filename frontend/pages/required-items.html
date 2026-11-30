@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Required Item Board — CampusShare</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <link rel="stylesheet" href="../assets/css/components.css">
+</head>
+<body data-page="required">
+  <header id="app-header"></header>
+
+  <main class="container">
+    <div id="verification-banner"></div>
+
+    <div class="section-header">
+      <div>
+        <h1>Required Item Board</h1>
+        <p class="text-secondary">Request items nobody has listed yet and compare offers from campus owners.</p>
+      </div>
+      <button type="button" id="open-post-request-btn" class="btn btn-accent">+ Post a Request</button>
+    </div>
+
+    <div class="card mb-4">
+      <div class="flex-between">
+        <div class="search-bar" style="flex:1;min-width:220px;">
+          <input type="search" id="req-search-q" placeholder="Search requests (e.g. ESP32, DSLR, textbook)...">
+        </div>
+        <select class="select" id="req-status-filter" style="width:auto;min-width:160px;">
+          <option value="">All Statuses</option>
+          <option value="Open">Open</option>
+          <option value="Offers Received">Offers Received</option>
+          <option value="Accepted">Accepted</option>
+          <option value="Fulfilled">Fulfilled</option>
+          <option value="Expired">Expired</option>
+        </select>
+        <label class="flex-gap text-small">
+          <input type="checkbox" id="req-mine-only"> My Requests Only
+        </label>
+      </div>
+    </div>
+
+    <div id="requests-board-grid" class="items-grid"></div>
+  </main>
+
+  <!-- Post a Request Modal -->
+  <div id="post-request-modal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:560px;">
+      <div class="flex-between mb-3">
+        <h2>Post a Required Item Request</h2>
+        <button type="button" id="close-post-request-btn" class="btn btn-secondary btn-sm">Close</button>
+      </div>
+      <div id="post-request-alert"></div>
+      <form id="post-request-form" enctype="multipart/form-data" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="req_item_name">Item Name</label>
+          <input class="input" type="text" id="req_item_name" name="item_name" placeholder="e.g. ESP32 Dev Board" required>
+          <div class="field-error" data-error-for="item_name"></div>
+        </div>
+        <div class="form-row form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="req_category_id">Category</label>
+            <select class="select" id="req_category_id" name="category_id"></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="req_quantity">Quantity</label>
+            <input class="input" type="number" id="req_quantity" name="quantity" min="1" value="1" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="req_description">Description</label>
+          <textarea class="textarea" id="req_description" name="description" placeholder="Specify model, accessories, or condition needed." required></textarea>
+          <div class="field-error" data-error-for="description"></div>
+        </div>
+        <div class="form-row form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="required_date">Required Date &amp; Time</label>
+            <input class="input" type="datetime-local" id="required_date" name="required_date" required>
+            <div class="field-error" data-error-for="required_date"></div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="req_pickup_location">Campus Pickup Location</label>
+            <input class="input" type="text" id="req_pickup_location" name="pickup_location" placeholder="e.g. Main Canteen" required>
+            <div class="field-error" data-error-for="pickup_location"></div>
+          </div>
+        </div>
+        <div class="form-row form-row-3">
+          <div class="form-group">
+            <label class="form-label" for="duration_value">Duration</label>
+            <input class="input" type="number" id="duration_value" name="duration_value" min="1" value="2" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="duration_unit">Unit</label>
+            <select class="select" id="duration_unit" name="duration_unit">
+              <option value="days">Days</option>
+              <option value="hours">Hours</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="budget_amount">Budget (₹ / day or hr)</label>
+            <input class="input" type="number" id="budget_amount" name="budget_amount" min="0" placeholder="50" required>
+            <div class="field-error" data-error-for="budget_amount"></div>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reference_photo">Reference Photo (optional)</label>
+          <input class="input" type="file" id="reference_photo" name="reference_photo" accept="image/jpeg,image/png,image/webp">
+        </div>
+        <button type="submit" id="post-request-submit" class="btn btn-primary btn-full">Post Request</button>
+      </form>
+    </div>
+  </div>
+
+  <nav id="app-bottom-nav" aria-label="Mobile navigation"></nav>
+
+  <script type="module" src="../assets/js/api.js"></script>
+  <script type="module" src="../assets/js/requests.js"></script>
+</body>
+</html>

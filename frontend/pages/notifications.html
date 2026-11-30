@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Notifications — CampusShare</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <link rel="stylesheet" href="../assets/css/components.css">
+</head>
+<body data-page="notifications">
+  <header id="app-header"></header>
+
+  <main class="container" style="max-width:800px;">
+    <div id="verification-banner"></div>
+    <div class="section-header">
+      <h1>Notifications</h1>
+      <button type="button" id="mark-all-read-btn" class="btn btn-secondary btn-sm">Mark All as Read</button>
+    </div>
+
+    <div id="notifications-list" class="card" style="padding:0;overflow:hidden;"></div>
+  </main>
+
+  <nav id="app-bottom-nav" aria-label="Mobile navigation"></nav>
+
+  <script type="module" src="../assets/js/api.js"></script>
+  <script type="module" src="../assets/js/notifications.js"></script>
+</body>
+</html>

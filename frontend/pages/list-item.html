@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>List Your Item — CampusShare</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <link rel="stylesheet" href="../assets/css/components.css">
+</head>
+<body data-page="list-item">
+  <header id="app-header"></header>
+
+  <main class="container">
+    <div id="verification-banner"></div>
+
+    <div class="section-header">
+      <h1>List Your Item</h1>
+      <a href="my-listings.html" class="btn btn-secondary btn-sm">My Listings</a>
+    </div>
+
+    <div id="list-item-alert"></div>
+
+    <form id="list-item-form" class="card" enctype="multipart/form-data" novalidate>
+      <h2 class="mb-3">1. Item Information</h2>
+      <div class="form-row form-row-2">
+        <div class="form-group">
+          <label class="form-label" for="name">Item Name</label>
+          <input class="input" type="text" id="name" name="name" placeholder="e.g. Arduino Uno R3 Kit" required>
+          <div class="field-error" data-error-for="name"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="category_id">Category</label>
+          <select class="select" id="category_id" name="category_id" required>
+            <option value="">Loading categories...</option>
+          </select>
+          <div class="field-error" data-error-for="category_id"></div>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="description">Description</label>
+        <textarea class="textarea" id="description" name="description" placeholder="Include what accessories are included, model, and usage notes." required></textarea>
+        <div class="field-error" data-error-for="description"></div>
+      </div>
+
+      <div class="form-row form-row-2">
+        <div class="form-group">
+          <label class="form-label" for="item_condition">Condition</label>
+          <select class="select" id="item_condition" name="item_condition">
+            <option value="New">New</option>
+            <option value="Like New">Like New</option>
+            <option value="Good" selected>Good</option>
+            <option value="Fair">Fair</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="pickup_location">Campus Pickup Location</label>
+          <input class="input" type="text" id="pickup_location" name="pickup_location" placeholder="e.g. CS Block Ground Floor" required>
+          <div class="field-error" data-error-for="pickup_location"></div>
+        </div>
+      </div>
+
+      <h2 class="mt-4 mb-3">2. Pricing &amp; Deposit</h2>
+      <div class="form-row form-row-3">
+        <div class="form-group">
+          <label class="form-label" for="price_per_day">Rent per Day (₹)</label>
+          <input class="input" type="number" id="price_per_day" name="price_per_day" min="0" step="1" placeholder="50" required>
+          <div class="field-error" data-error-for="price_per_day"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="price_per_hour">Rent per Hour (₹, optional)</label>
+          <input class="input" type="number" id="price_per_hour" name="price_per_hour" min="0" step="1" placeholder="15">
+          <div class="field-error" data-error-for="price_per_hour"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="deposit_amount">Refundable Security Deposit (₹)</label>
+          <input class="input" type="number" id="deposit_amount" name="deposit_amount" min="0" step="1" value="0" required>
+          <div class="field-error" data-error-for="deposit_amount"></div>
+        </div>
+      </div>
+
+      <div class="form-row form-row-2">
+        <div class="form-group">
+          <label class="form-label" for="extra_charges">Additional Charges (₹, optional)</label>
+          <input class="input" type="number" id="extra_charges" name="extra_charges" min="0" step="1" value="0">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="replacement_value">Replacement Value (₹, optional)</label>
+          <input class="input" type="number" id="replacement_value" name="replacement_value" min="0" step="1" placeholder="e.g. 1200">
+        </div>
+      </div>
+
+      <h2 class="mt-4 mb-3">3. Availability &amp; Photos</h2>
+      <div class="form-row form-row-2">
+        <div class="form-group">
+          <label class="form-label" for="available_from">Available From</label>
+          <input class="input" type="datetime-local" id="available_from" name="available_from" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="available_to">Available Until</label>
+          <input class="input" type="datetime-local" id="available_to" name="available_to" required>
+          <div class="field-error" data-error-for="available_to"></div>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="photos">Item Photos (up to 5 images: JPG, PNG, WEBP, max 2 MB each)</label>
+        <input class="input" type="file" id="photos" name="photos[]" accept="image/jpeg,image/png,image/webp" multiple>
+        <div id="photo-preview-grid" class="preview-grid"></div>
+        <div class="field-error" data-error-for="photos"></div>
+      </div>
+
+      <button type="submit" id="list-item-submit" class="btn btn-accent">Publish Item Listing</button>
+    </form>
+  </main>
+
+  <nav id="app-bottom-nav" aria-label="Mobile navigation"></nav>
+
+  <script type="module" src="../assets/js/api.js"></script>
+  <script type="module" src="../assets/js/items.js"></script>
+</body>
+</html>

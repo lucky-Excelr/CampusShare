@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Explore Items — CampusShare</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <link rel="stylesheet" href="../assets/css/components.css">
+</head>
+<body data-page="explore">
+  <header id="app-header"></header>
+
+  <main class="container">
+    <div id="verification-banner"></div>
+
+    <div class="section-header">
+      <h1>Explore Campus Items</h1>
+      <a href="list-item.html" class="btn btn-accent">+ List Your Item</a>
+    </div>
+
+    <div class="card mb-4">
+      <form id="explore-filter-form">
+        <div class="search-bar mb-3">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input type="search" id="explore-q" name="q" aria-label="Search items" placeholder="Search Arduino, calculator, drill...">
+        </div>
+
+        <div id="explore-categories" class="category-strip mb-3"></div>
+
+        <div class="form-row form-row-3">
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="min_price">Min Price / day (₹)</label>
+            <input class="input" type="number" id="min_price" name="min_price" min="0" placeholder="0">
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="max_price">Max Price / day (₹)</label>
+            <input class="input" type="number" id="max_price" name="max_price" min="0" placeholder="500">
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="sort">Sort By</label>
+            <select class="select" id="sort" name="sort">
+              <option value="newest">Newest First</option>
+              <option value="price_asc">Price: Low to High</option>
+              <option value="price_desc">Price: High to Low</option>
+              <option value="popular">Most Popular</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex-gap mt-3">
+          <button type="submit" class="btn btn-primary btn-sm">Apply Filters</button>
+          <button type="button" id="reset-filters-btn" class="btn btn-secondary btn-sm">Reset</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="explore-results" class="items-grid"></div>
+  </main>
+
+  <nav id="app-bottom-nav" aria-label="Mobile navigation"></nav>
+
+  <script type="module" src="../assets/js/api.js"></script>
+  <script type="module" src="../assets/js/items.js"></script>
+</body>
+</html>

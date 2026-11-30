@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Student Registration — CampusShare</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <link rel="stylesheet" href="../assets/css/components.css">
+</head>
+<body>
+  <main class="auth-wrapper">
+    <section class="auth-card" style="max-width:540px;">
+      <div class="mb-4" style="text-align:center;">
+        <div class="brand-logo" style="justify-content:center;font-size:24px;">
+          <span><span class="brand-campus">Campus</span><span class="brand-share">Share</span></span>
+        </div>
+        <h1 style="font-size:22px;margin-top:8px;">Create Student Account</h1>
+        <p class="mt-2">Upload your college ID card for admin verification. ID cards are kept private.</p>
+      </div>
+
+      <div id="register-alert"></div>
+
+      <form id="register-form" enctype="multipart/form-data" novalidate>
+        <div class="form-row form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="full_name">Full Name</label>
+            <input class="input" type="text" id="full_name" name="full_name" placeholder="e.g. Aarav Sharma" required>
+            <div class="field-error" data-error-for="full_name"></div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="usn">USN / Roll Number</label>
+            <input class="input" type="text" id="usn" name="usn" placeholder="e.g. 1CS21CS001" required>
+            <div class="field-error" data-error-for="usn"></div>
+          </div>
+        </div>
+
+        <div class="form-row form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="email">College Email</label>
+            <input class="input" type="email" id="email" name="email" placeholder="student@campus.edu" required>
+            <div class="field-error" data-error-for="email"></div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="mobile">Mobile Number (10 digits)</label>
+            <input class="input" type="tel" id="mobile" name="mobile" placeholder="9876543210" maxlength="10" required>
+            <div class="field-error" data-error-for="mobile"></div>
+          </div>
+        </div>
+
+        <div class="form-row form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="department">Department</label>
+            <input class="input" type="text" id="department" name="department" placeholder="Computer Science" required>
+            <div class="field-error" data-error-for="department"></div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="semester">Semester</label>
+            <select class="select" id="semester" name="semester" required>
+              <option value="">Select semester</option>
+              <option value="1">Semester 1</option>
+              <option value="2">Semester 2</option>
+              <option value="3">Semester 3</option>
+              <option value="4">Semester 4</option>
+              <option value="5">Semester 5</option>
+              <option value="6">Semester 6</option>
+              <option value="7">Semester 7</option>
+              <option value="8">Semester 8</option>
+            </select>
+            <div class="field-error" data-error-for="semester"></div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="password">Password (minimum 8 characters)</label>
+          <input class="input" type="password" id="password" name="password" placeholder="Create a strong password" required>
+          <div class="field-error" data-error-for="password"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="id_card">College ID Card Image (JPG, PNG, WEBP, max 2 MB)</label>
+          <input class="input" type="file" id="id_card" name="id_card" accept="image/jpeg,image/png,image/webp" required>
+          <div class="field-error" data-error-for="id_card"></div>
+        </div>
+
+        <button type="submit" id="register-submit" class="btn btn-primary btn-full">Register & Submit ID</button>
+      </form>
+
+      <div class="mt-4" style="text-align:center;">
+        <p class="text-small">Already registered? <a href="login.html">Log In</a></p>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="../assets/js/api.js"></script>
+  <script type="module" src="../assets/js/auth.js"></script>
+</body>
+</html>

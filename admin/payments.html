@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>All Payments — CampusShare Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../frontend/assets/css/style.css">
+  <link rel="stylesheet" href="../frontend/assets/css/components.css">
+</head>
+<body data-page="admin-payments">
+  <div class="admin-layout">
+    <aside id="admin-sidebar" class="admin-sidebar"></aside>
+    <main class="admin-main">
+      <div class="section-header">
+        <h1>All Payments &amp; Refunds</h1>
+        <button type="button" id="admin-menu-toggle" class="btn btn-secondary btn-sm mobile-only">Menu</button>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Tx Ref</th><th>Item / Booking</th><th>Payer</th><th>Amount</th><th>Mode</th><th>Status</th><th>Refunded</th></tr></thead>
+          <tbody id="payments-body"></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+  <script type="module" src="../frontend/assets/js/api.js"></script>
+  <script type="module" src="../frontend/assets/js/admin.js"></script>
+</body>
+</html>

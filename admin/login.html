@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin Login — CampusShare</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../frontend/assets/css/style.css">
+  <link rel="stylesheet" href="../frontend/assets/css/components.css">
+</head>
+<body data-page="admin-login">
+  <main class="auth-wrapper">
+    <section class="auth-card">
+      <div class="mb-4" style="text-align:center;">
+        <div class="brand-logo" style="justify-content:center;font-size:24px;">
+          <span><span class="brand-campus">Campus</span><span class="brand-share">Share</span></span>
+        </div>
+        <h1 style="font-size:20px;margin-top:8px;">Administrator Login</h1>
+      </div>
+
+      <div id="admin-login-alert"></div>
+
+      <form id="admin-login-form">
+        <div class="form-group">
+          <label class="form-label" for="email">Admin Email</label>
+          <input class="input" type="email" id="email" name="email" placeholder="admin@campus.edu" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="password">Password</label>
+          <input class="input" type="password" id="password" name="password" required>
+        </div>
+        <button type="submit" id="admin-login-btn" class="btn btn-primary btn-full">Log In to Admin</button>
+      </form>
+
+      <div class="mt-4" style="text-align:center;">
+        <a href="../frontend/pages/login.html" class="text-small">Back to Student Login</a>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="../frontend/assets/js/api.js"></script>
+  <script type="module" src="../frontend/assets/js/admin.js"></script>
+</body>
+</html>

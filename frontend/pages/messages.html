@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Messages — CampusShare</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <link rel="stylesheet" href="../assets/css/components.css">
+</head>
+<body data-page="messages">
+  <header id="app-header"></header>
+
+  <main class="container">
+    <div id="verification-banner"></div>
+    <h1 class="mb-4">Campus Messages</h1>
+
+    <div class="chat-layout">
+      <aside class="card" style="padding:12px;">
+        <h3 class="mb-3">Conversations</h3>
+        <div id="conversations-list"></div>
+      </aside>
+
+      <section class="chat-box">
+        <div id="chat-header" style="padding:12px 16px;border-bottom:1px solid var(--border);font-weight:600;">
+          Select a conversation
+        </div>
+        <div id="chat-messages" class="chat-messages">
+          <div class="empty-state"><p>Pick a student on the left or click Chat from an item/booking page.</p></div>
+        </div>
+        <form id="chat-form" class="chat-input-bar hidden">
+          <input type="text" id="chat-input" class="input" placeholder="Type a message about pickup, availability..." required>
+          <button type="submit" id="chat-send-btn" class="btn btn-primary">Send</button>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <nav id="app-bottom-nav" aria-label="Mobile navigation"></nav>
+
+  <script type="module" src="../assets/js/api.js"></script>
+  <script type="module" src="../assets/js/chat.js"></script>
+</body>
+</html>

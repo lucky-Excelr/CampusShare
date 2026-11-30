@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Bookings — CampusShare</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <link rel="stylesheet" href="../assets/css/components.css">
+</head>
+<body data-page="bookings">
+  <header id="app-header"></header>
+
+  <main class="container">
+    <div id="verification-banner"></div>
+
+    <div class="section-header">
+      <h1>My Bookings &amp; Rentals</h1>
+      <select class="select" id="booking-role-filter" style="width:auto;min-width:160px;">
+        <option value="all">All (Borrower &amp; Owner)</option>
+        <option value="borrower">As Borrower</option>
+        <option value="owner">As Owner (Requests)</option>
+      </select>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab-btn active" data-tab="upcoming">Upcoming</button>
+      <button type="button" class="tab-btn" data-tab="active">Active</button>
+      <button type="button" class="tab-btn" data-tab="completed">Completed</button>
+      <button type="button" class="tab-btn" data-tab="cancelled">Cancelled</button>
+    </div>
+
+    <div id="bookings-list" class="items-grid"></div>
+  </main>
+
+  <nav id="app-bottom-nav" aria-label="Mobile navigation"></nav>
+
+  <script type="module" src="../assets/js/api.js"></script>
+  <script type="module" src="../assets/js/bookings.js"></script>
+</body>
+</html>

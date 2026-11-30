@@ -1,0 +1,739 @@
+/**
+ * Handles Dashboard, Explore, Categories, Item Details, List Item, and My Listings pages.
+ */
+import {
+  supabase,
+  PLACEHOLDER_IMG,
+  assetUrl,
+  escapeHtml,
+  formatCurrency,
+  formatDateTime,
+  statusBadgeClass,
+  showToast,
+  setButtonLoading,
+  showFieldErrors,
+  initStudentShell,
+  renderItemCard,
+  renderSkeletonGrid,
+  uploadImageToBucket,
+} from './api.js';
+
+document.addEventListener('DOMContentLoaded', async () => {
+  const page = document.body.dataset.page;
+  const user = await initStudentShell(page);
+  if (!user) return;
+
+  if (page === 'dashboard') await initDashboard(user);
+  if (page === 'explore') await initExplore();
+  if (page === 'categories') await initCategoriesPage();
+  if (page === 'item-details') await initItemDetails(user);
+  if (page === 'list-item') await initListItemForm(user);
+  if (page === 'my-listings') await initMyListings(user);
+});
+
+function normalizeItemCard(row) {
+  const imgs = Array.isArray(row.item_images) ? [...row.item_images] : [];
+  imgs.sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.id - b.id);
+  return {
+    ...row,
+    category_name: row.categories?.name || row.category_name || 'Item',
+    owner_name: row.users?.full_name || row.owner_name || '',
+    primary_image: imgs[0]?.image_path || row.primary_image || null,
+  };
+}
+
+async function initDashboard(user) {
+  const welcome = document.getElementById('welcome-heading');
+  if (welcome) {
+    welcome.textContent = `Hi ${user.full_name.split(' ')[0]}, what do you need today?`;
+  }
+
+  const searchForm = document.getElementById('dashboard-search-form');
+  if (searchForm) {
+    searchForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = document.getElementById('dashboard-search-input').value.trim();
+      window.location.href = `explore.html?q=${encodeURIComponent(q)}`;
+    });
+  }
+
+  // Load categories
+  const catMount = document.getElementById('dashboard-categories');
+  try {
+    const { data, error } = await supabase.rpc('get_categories_with_counts');
+    if (error) throw error;
+    const topCats = (data?.categories || []).filter((c) => !c.parent_id);
+    catMount.innerHTML = `<a href="explore.html" class="category-chip active">All Items</a>` +
+      topCats.map((c) => `<a href="explore.html?category_id=${c.id}" class="category-chip">${escapeHtml(c.name)}</a>`).join('');
+  } catch {
+    catMount.innerHTML = '';
+  }
+
+  // Load Featured, Recent, Popular
+  const featuredEl = document.getElementById('featured-grid');
+  const recentEl = document.getElementById('recent-grid');
+  const popularEl = document.getElementById('popular-grid');
+  featuredEl.innerHTML = renderSkeletonGrid(4);
+  recentEl.innerHTML = renderSkeletonGrid(4);
+  popularEl.innerHTML = renderSkeletonGrid(4);
+
+  try {
+    const selectCols = `
+      *,
+      categories(name),
+      users!items_owner_id_fkey(full_name, verification_status, is_blocked),
+      item_images(id, image_path, is_primary)
+    `;
+
+    const [featRes, recRes, popRes] = await Promise.all([
+      supabase
+        .from('items')
+        .select(selectCols)
+        .eq('status', 'Available')
+        .eq('is_featured', true)
+        .eq('users.is_blocked', false)
+        .eq('users.verification_status', 'Verified')
+        .order('created_at', { ascending: false })
+        .limit(8),
+      supabase
+        .from('items')
+        .select(selectCols)
+        .eq('status', 'Available')
+        .eq('users.is_blocked', false)
+        .eq('users.verification_status', 'Verified')
+        .order('created_at', { ascending: false })
+        .limit(8),
+      supabase
+        .from('items')
+        .select(selectCols)
+        .eq('status', 'Available')
+        .eq('users.is_blocked', false)
+        .eq('users.verification_status', 'Verified')
+        .order('rental_count', { ascending: false })
+        .order('rating_avg', { ascending: false })
+        .limit(8),
+    ]);
+
+    if (featRes.error) throw featRes.error;
+    if (recRes.error) throw recRes.error;
+    if (popRes.error) throw popRes.error;
+
+    const filterValid = (rows) =>
+      (rows || []).filter((r) => r.users && !r.users.is_blocked && r.users.verification_status === 'Verified').map(normalizeItemCard);
+
+    const renderSection = (el, list, emptyMsg) => {
+      if (!list || list.length === 0) {
+        el.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><p>${emptyMsg}</p></div>`;
+        return;
+      }
+      el.innerHTML = list.map(renderItemCard).join('');
+    };
+
+    renderSection(featuredEl, filterValid(featRes.data), 'No featured items yet.');
+    renderSection(recentEl, filterValid(recRes.data), 'No items listed yet. Be the first!');
+    renderSection(popularEl, filterValid(popRes.data), 'No popular items yet.');
+  } catch (err) {
+    featuredEl.innerHTML = `<div class="error-state" style="grid-column:1/-1;"><p>${escapeHtml(err.message)}</p><button class="btn btn-secondary btn-sm" onclick="location.reload()">Try again</button></div>`;
+    recentEl.innerHTML = '';
+    popularEl.innerHTML = '';
+  }
+
+  // Load Required Item Board preview
+  const reqMount = document.getElementById('requests-preview');
+  reqMount.innerHTML = renderSkeletonGrid(2);
+  try {
+    const { data: reqData, error: reqErr } = await supabase.rpc('list_required_requests', {
+      p_q: '',
+      p_status: '',
+      p_mine: false,
+      p_limit: 4,
+    });
+    if (reqErr) throw reqErr;
+    const reqs = reqData?.requests || [];
+    if (reqs.length === 0) {
+      reqMount.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><p>No open requests right now.</p><a href="required-items.html" class="btn btn-accent btn-sm">Post a Request</a></div>`;
+    } else {
+      reqMount.innerHTML = reqs.map((r) => `
+        <a href="request-details.html?id=${r.id}" class="card" style="text-decoration:none;color:inherit;">
+          <div class="flex-between mb-2">
+            <span class="badge ${statusBadgeClass(r.status)}">${escapeHtml(r.status)}</span>
+            <span class="text-small text-muted">${r.offer_count} offers</span>
+          </div>
+          <h3 class="mb-2">${escapeHtml(r.item_name)}</h3>
+          <p class="text-small text-secondary">${escapeHtml(r.description.slice(0, 80))}${r.description.length > 80 ? '...' : ''}</p>
+          <div class="text-price">Budget ${formatCurrency(r.budget_amount)} / ${escapeHtml(r.budget_unit)}</div>
+        </a>
+      `).join('');
+    }
+  } catch {
+    reqMount.innerHTML = '';
+  }
+}
+
+async function initExplore() {
+  const params = new URLSearchParams(window.location.search);
+  let selectedCatId = Number(params.get('category_id') || 0);
+  let allCategories = [];
+  const form = document.getElementById('explore-filter-form');
+  const qInput = document.getElementById('explore-q');
+  const sortSelect = document.getElementById('sort');
+  const resultsEl = document.getElementById('explore-results');
+  const catStrip = document.getElementById('explore-categories');
+
+  if (params.get('q')) qInput.value = params.get('q');
+  if (params.get('sort')) sortSelect.value = params.get('sort');
+
+  const loadCats = async () => {
+    try {
+      const { data, error } = await supabase.rpc('get_categories_with_counts');
+      if (error) throw error;
+      allCategories = data?.categories || [];
+      const topCats = allCategories.filter((c) => !c.parent_id);
+      catStrip.innerHTML = `
+        <button type="button" class="category-chip ${selectedCatId === 0 ? 'active' : ''}" data-cat="0">All</button>
+        ${topCats.map((c) => `
+          <button type="button" class="category-chip ${selectedCatId === Number(c.id) ? 'active' : ''}" data-cat="${c.id}">
+            ${escapeHtml(c.name)}
+          </button>
+        `).join('')}
+      `;
+      catStrip.querySelectorAll('.category-chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectedCatId = Number(btn.dataset.cat);
+          catStrip.querySelectorAll('.category-chip').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          runSearch();
+        });
+      });
+    } catch {
+      catStrip.innerHTML = '';
+    }
+  };
+
+  const runSearch = async () => {
+    resultsEl.innerHTML = renderSkeletonGrid(8);
+    const q = qInput.value.trim();
+    const minPrice = document.getElementById('min_price').value;
+    const maxPrice = document.getElementById('max_price').value;
+    const sort = sortSelect.value;
+
+    try {
+      let query = supabase
+        .from('items')
+        .select(`
+          *,
+          categories(id, name, parent_id),
+          users!items_owner_id_fkey(full_name, verification_status, is_blocked),
+          item_images(id, image_path, is_primary)
+        `)
+        .eq('status', 'Available');
+
+      if (selectedCatId > 0) {
+        const childIds = allCategories
+          .filter((c) => Number(c.parent_id) === selectedCatId)
+          .map((c) => Number(c.id));
+        query = query.in('category_id', [selectedCatId, ...childIds]);
+      }
+
+      if (minPrice !== '' && !Number.isNaN(Number(minPrice))) {
+        query = query.gte('price_per_day', Number(minPrice));
+      }
+      if (maxPrice !== '' && !Number.isNaN(Number(maxPrice))) {
+        query = query.lte('price_per_day', Number(maxPrice));
+      }
+
+      if (sort === 'price_asc') {
+        query = query.order('price_per_day', { ascending: true });
+      } else if (sort === 'price_desc') {
+        query = query.order('price_per_day', { ascending: false });
+      } else if (sort === 'popular') {
+        query = query.order('rental_count', { ascending: false }).order('rating_avg', { ascending: false });
+      } else {
+        query = query.order('created_at', { ascending: false });
+      }
+
+      const { data, error } = await query.limit(100);
+      if (error) throw error;
+
+      let items = (data || [])
+        .filter((r) => r.users && !r.users.is_blocked && r.users.verification_status === 'Verified')
+        .map(normalizeItemCard);
+
+      if (q !== '') {
+        const needle = q.toLowerCase();
+        items = items.filter((item) =>
+          (item.name || '').toLowerCase().includes(needle) ||
+          (item.description || '').toLowerCase().includes(needle) ||
+          (item.category_name || '').toLowerCase().includes(needle) ||
+          (item.pickup_location || '').toLowerCase().includes(needle)
+        );
+      }
+
+      if (items.length === 0) {
+        resultsEl.innerHTML = `
+          <div class="empty-state" style="grid-column:1/-1;">
+            <h3>No matching items found</h3>
+            <p class="mt-2">Try clearing filters or post on the Required Item Board so owners can send you offers.</p>
+            <a href="required-items.html" class="btn btn-accent btn-sm">Post on Required Item Board</a>
+          </div>
+        `;
+        return;
+      }
+      resultsEl.innerHTML = items.slice(0, 60).map(renderItemCard).join('');
+    } catch (err) {
+      resultsEl.innerHTML = `<div class="error-state" style="grid-column:1/-1;"><p>${escapeHtml(err.message)}</p></div>`;
+    }
+  };
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    runSearch();
+  });
+
+  document.getElementById('reset-filters-btn').addEventListener('click', () => {
+    form.reset();
+    selectedCatId = 0;
+    loadCats();
+    runSearch();
+  });
+
+  await loadCats();
+  await runSearch();
+}
+
+async function initCategoriesPage() {
+  const grid = document.getElementById('categories-grid');
+  grid.innerHTML = renderSkeletonGrid(4);
+  try {
+    const { data, error } = await supabase.rpc('get_categories_with_counts');
+    if (error) throw error;
+    const cats = data?.categories || [];
+    grid.innerHTML = cats.map((c) => `
+      <a href="explore.html?category_id=${c.id}" class="card" style="text-decoration:none;color:inherit;">
+        <h3>${escapeHtml(c.name)}</h3>
+        <p class="text-small text-muted mt-2">${c.item_count || 0} available items</p>
+      </a>
+    `).join('');
+  } catch (err) {
+    grid.innerHTML = `<div class="error-state" style="grid-column:1/-1;"><p>${escapeHtml(err.message)}</p></div>`;
+  }
+}
+
+async function initItemDetails(user) {
+  const mount = document.getElementById('item-details-container');
+  const id = new URLSearchParams(window.location.search).get('id');
+  if (!id) {
+    mount.innerHTML = '<div class="error-state"><p>No item selected.</p></div>';
+    return;
+  }
+
+  try {
+    const { data, error } = await supabase.rpc('get_item_details', { p_item_id: Number(id) });
+    if (error) throw error;
+
+    const { item, images, availability, booked_slots, reviews, is_owner } = data;
+    const galleryImgs = images.length > 0 ? images.map((i) => assetUrl(i.image_path)) : [PLACEHOLDER_IMG];
+
+    mount.innerHTML = `
+      <div class="two-col-grid">
+        <div>
+          <div class="gallery-main">
+            <img id="main-gallery-img" src="${escapeHtml(galleryImgs[0])}" alt="${escapeHtml(item.name)}" onerror="this.src='${PLACEHOLDER_IMG}'">
+          </div>
+          <div class="gallery-thumbs">
+            ${galleryImgs.map((src, idx) => `
+              <button type="button" class="gallery-thumb ${idx === 0 ? 'active' : ''}" data-src="${escapeHtml(src)}">
+                <img src="${escapeHtml(src)}" alt="Thumbnail ${idx + 1}" onerror="this.src='${PLACEHOLDER_IMG}'">
+              </button>
+            `).join('')}
+          </div>
+
+          <div class="card mt-4">
+            <div class="flex-between mb-2">
+              <span class="badge ${statusBadgeClass(item.status)}">${escapeHtml(item.status)}</span>
+              <span class="badge badge-neutral">Condition: ${escapeHtml(item.item_condition)}</span>
+            </div>
+            <h1>${escapeHtml(item.name)}</h1>
+            <p class="text-small text-muted mt-2">${escapeHtml(item.category_name)} · Pickup: ${escapeHtml(item.pickup_location)}</p>
+            <p class="mt-3">${escapeHtml(item.description)}</p>
+          </div>
+
+          <div class="card mt-4">
+            <h3 class="mb-2">Owner</h3>
+            <div class="flex-between">
+              <div>
+                <strong>${escapeHtml(item.owner_name)}</strong>
+                <span class="badge badge-success">${escapeHtml(item.owner_verified)}</span>
+                <p class="text-small text-muted mt-2">${escapeHtml(item.owner_department)} · Sem ${item.owner_semester} · ★ ${Number(item.owner_rating || 0).toFixed(1)}</p>
+              </div>
+              <div class="flex-gap">
+                ${!is_owner ? `<a href="messages.html?user_id=${item.owner_id}&item_id=${item.id}" class="btn btn-secondary btn-sm">Chat with Owner</a>` : ''}
+                <button type="button" id="report-item-btn" class="btn btn-danger btn-sm">Report</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card mt-4">
+            <h3 class="mb-3">Availability &amp; Booked Slots</h3>
+            ${availability.map((a) => `<p class="text-small">Available: <strong>${formatDateTime(a.available_from)}</strong> to <strong>${formatDateTime(a.available_to)}</strong></p>`).join('') || '<p class="text-small text-muted">Standard campus hours</p>'}
+            ${booked_slots.length > 0 ? `
+              <p class="text-small text-muted mt-2">Already booked dates:</p>
+              ${booked_slots.map((b) => `<div class="badge badge-warning mb-2">${formatDateTime(b.start_time)} → ${formatDateTime(b.end_time)}</div>`).join(' ')}
+            ` : '<p class="text-small text-muted">No upcoming bookings yet.</p>'}
+          </div>
+
+          <div class="card mt-4">
+            <h3 class="mb-3">Verified Rental Reviews (${reviews.length})</h3>
+            ${reviews.length === 0 ? '<p class="text-small text-muted">No reviews yet.</p>' : reviews.map((r) => `
+              <div style="border-bottom:1px solid var(--border);padding:10px 0;">
+                <div class="flex-between">
+                  <strong>${escapeHtml(r.reviewer_name)}</strong>
+                  <span class="badge badge-success">★ ${r.overall_rating}/5 · Verified Rental</span>
+                </div>
+                <p class="mt-2 text-small">${escapeHtml(r.comment || '')}</p>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <aside class="card" style="position:sticky;top:84px;">
+          <h2>Rental Pricing</h2>
+          <div class="mt-2">
+            <span class="text-price" style="font-size:24px;">${formatCurrency(item.price_per_day)}</span>
+            <span class="text-muted"> / day</span>
+            ${item.price_per_hour ? `<div class="text-small text-muted">or ${formatCurrency(item.price_per_hour)} / hour (under 24 hrs)</div>` : ''}
+          </div>
+
+          ${is_owner ? `
+            <div class="alert alert-info mt-4">This is your own listing. Manage it from <a href="my-listings.html">My Listings</a>.</div>
+          ` : `
+            <form id="booking-request-form" class="mt-4">
+              <div class="form-group">
+                <label class="form-label" for="start_time">Pickup Date &amp; Time</label>
+                <input class="input" type="datetime-local" id="start_time" name="start_time" required>
+                <div class="field-error" data-error-for="start_time"></div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="end_time">Return Date &amp; Time</label>
+                <input class="input" type="datetime-local" id="end_time" name="end_time" required>
+                <div class="field-error" data-error-for="end_time"></div>
+              </div>
+
+              <div class="price-breakdown">
+                <div class="price-row"><span>Estimated Rent (<span id="calc-duration">—</span>)</span><span id="calc-rent">₹0</span></div>
+                <div class="price-row"><span>Refundable Security Deposit</span><span id="calc-deposit">${formatCurrency(item.deposit_amount)}</span></div>
+                <div class="price-row"><span>Additional Charges</span><span id="calc-extra">${formatCurrency(item.extra_charges)}</span></div>
+                <div class="price-row total"><span>Estimated Total</span><span id="calc-total">${formatCurrency(Number(item.deposit_amount) + Number(item.extra_charges))}</span></div>
+              </div>
+
+              <button type="submit" id="book-now-btn" class="btn btn-accent btn-full" ${item.status !== 'Available' ? 'disabled' : ''}>
+                Request Booking
+              </button>
+              <p class="text-small text-muted mt-2">No delivery — campus meetup at ${escapeHtml(item.pickup_location)}.</p>
+            </form>
+          `}
+        </aside>
+      </div>
+    `;
+
+    // Gallery thumbnail switching
+    mount.querySelectorAll('.gallery-thumb').forEach((thumb) => {
+      thumb.addEventListener('click', () => {
+        document.getElementById('main-gallery-img').src = thumb.dataset.src;
+        mount.querySelectorAll('.gallery-thumb').forEach((t) => t.classList.remove('active'));
+        thumb.classList.add('active');
+      });
+    });
+
+    // Live price calculation preview
+    const startInput = document.getElementById('start_time');
+    const endInput = document.getElementById('end_time');
+    if (startInput && endInput) {
+      const updatePreview = () => {
+        if (!startInput.value || !endInput.value) return;
+        const s = new Date(startInput.value).getTime();
+        const e = new Date(endInput.value).getTime();
+        if (e <= s) return;
+        const hours = (e - s) / 3600000;
+        let rent = 0;
+        let label = '';
+        if (hours < 24 && item.price_per_hour && Number(item.price_per_hour) > 0) {
+          const h = Math.ceil(hours);
+          rent = h * Number(item.price_per_hour);
+          label = `${h} hr${h > 1 ? 's' : ''}`;
+        } else {
+          const d = Math.max(1, Math.ceil(hours / 24));
+          rent = d * Number(item.price_per_day);
+          label = `${d} day${d > 1 ? 's' : ''}`;
+        }
+        const total = rent + Number(item.deposit_amount) + Number(item.extra_charges);
+        document.getElementById('calc-duration').textContent = label;
+        document.getElementById('calc-rent').textContent = formatCurrency(rent);
+        document.getElementById('calc-total').textContent = formatCurrency(total);
+      };
+      startInput.addEventListener('change', updatePreview);
+      endInput.addEventListener('change', updatePreview);
+
+      document.getElementById('booking-request-form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const btn = document.getElementById('book-now-btn');
+        showFieldErrors(ev.target, {});
+        setButtonLoading(btn, true, 'Sending request...');
+        try {
+          const startIso = new Date(startInput.value).toISOString();
+          const endIso = new Date(endInput.value).toISOString();
+          const { data: bRes, error: bErr } = await supabase.rpc('create_booking', {
+            p_item_id: Number(item.id),
+            p_start_time: startIso,
+            p_end_time: endIso,
+          });
+          if (bErr) throw bErr;
+          showToast('Booking request sent to the owner!');
+          window.location.href = `booking-details.html?id=${bRes.booking_id}`;
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          setButtonLoading(btn, false);
+        }
+      });
+    }
+
+    const reportBtn = document.getElementById('report-item-btn');
+    if (reportBtn) {
+      reportBtn.addEventListener('click', async () => {
+        const reason = prompt('Reason for reporting this listing:');
+        if (!reason || reason.trim().length < 3) return;
+        const details = prompt('Brief details:') || reason;
+        try {
+          const { error: repErr } = await supabase.from('reports').insert({
+            reporter_id: user.id,
+            target_type: 'item',
+            target_id: Number(item.id),
+            reason: reason.trim(),
+            details: details.trim(),
+          });
+          if (repErr) throw repErr;
+          showToast('Report submitted. The campus admin will review it shortly.');
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    }
+  } catch (err) {
+    mount.innerHTML = `<div class="error-state"><p>${escapeHtml(err.message)}</p></div>`;
+  }
+}
+
+async function initListItemForm(user) {
+  const catSelect = document.getElementById('category_id');
+  try {
+    const { data, error } = await supabase.rpc('get_categories_with_counts');
+    if (error) throw error;
+    catSelect.innerHTML = '<option value="">Select category</option>' +
+      (data?.categories || []).map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+  } catch {
+    catSelect.innerHTML = '<option value="5">Other</option>';
+  }
+
+  // Default availability: now to +30 days
+  const now = new Date();
+  const future = new Date(Date.now() + 30 * 86400000);
+  const toLocal = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  document.getElementById('available_from').value = toLocal(now);
+  document.getElementById('available_to').value = toLocal(future);
+
+  const photosInput = document.getElementById('photos');
+  const previewGrid = document.getElementById('photo-preview-grid');
+  photosInput.addEventListener('change', () => {
+    previewGrid.innerHTML = '';
+    Array.from(photosInput.files).slice(0, 5).forEach((file) => {
+      const url = URL.createObjectURL(file);
+      previewGrid.innerHTML += `<div class="preview-thumb"><img src="${url}" alt="Preview"></div>`;
+    });
+  });
+
+  const form = document.getElementById('list-item-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('list-item-submit');
+    const alertBox = document.getElementById('list-item-alert');
+    alertBox.innerHTML = '';
+    showFieldErrors(form, {});
+
+    if (user.role !== 'admin' && user.verification_status !== 'Verified') {
+      alertBox.innerHTML = '<div class="alert alert-error">Only verified students can create listings. Please wait for admin verification.</div>';
+      return;
+    }
+
+    const name = form.name.value.trim();
+    const category_id = Number(form.category_id.value || 0);
+    const description = form.description.value.trim();
+    const item_condition = form.item_condition.value || 'Good';
+    const price_per_hour = form.price_per_hour.value;
+    const price_per_day = form.price_per_day.value;
+    const deposit_amount = form.deposit_amount.value || '0';
+    const extra_charges = form.extra_charges.value || '0';
+    const replacement_value = form.replacement_value.value;
+    const pickup_location = form.pickup_location.value.trim();
+    const available_from = form.available_from.value;
+    const available_to = form.available_to.value;
+
+    const errors = {};
+    if (name.length < 3) errors.name = 'Item name must be at least 3 characters.';
+    if (category_id <= 0) errors.category_id = 'Please select a category.';
+    if (description.length < 10) errors.description = 'Please provide a short description (at least 10 characters).';
+    if (price_per_day === '' || Number(price_per_day) < 0) errors.price_per_day = 'Price per day must be 0 or greater.';
+    if (price_per_hour !== '' && Number(price_per_hour) < 0) errors.price_per_hour = 'Price per hour must be 0 or greater.';
+    if (Number(deposit_amount) < 0) errors.deposit_amount = 'Deposit must be 0 or greater.';
+    if (pickup_location.length < 3) errors.pickup_location = 'Please specify a campus pickup location.';
+    if (!available_from || !available_to || new Date(available_to) <= new Date(available_from)) {
+      errors.available_to = 'Available-to date must be after available-from date.';
+    }
+
+    if (Object.keys(errors).length > 0) {
+      showFieldErrors(form, errors);
+      alertBox.innerHTML = '<div class="alert alert-error">Please fix the highlighted fields.</div>';
+      return;
+    }
+
+    setButtonLoading(btn, true, 'Publishing...');
+    try {
+      const { data: created, error: insErr } = await supabase
+        .from('items')
+        .insert({
+          owner_id: user.id,
+          category_id,
+          name,
+          description,
+          item_condition,
+          price_per_hour: price_per_hour !== '' ? Number(Number(price_per_hour).toFixed(2)) : null,
+          price_per_day: Number(Number(price_per_day).toFixed(2)),
+          deposit_amount: Number(Number(deposit_amount).toFixed(2)),
+          extra_charges: Number(Number(extra_charges).toFixed(2)),
+          replacement_value: replacement_value !== '' ? Number(Number(replacement_value).toFixed(2)) : null,
+          pickup_location,
+          status: 'Available',
+        })
+        .select('id')
+        .single();
+
+      if (insErr) throw insErr;
+
+      const { error: availErr } = await supabase.from('item_availability').insert({
+        item_id: created.id,
+        available_from: new Date(available_from).toISOString(),
+        available_to: new Date(available_to).toISOString(),
+      });
+      if (availErr) throw availErr;
+
+      const files = Array.from(photosInput.files || []).slice(0, 5);
+      for (let i = 0; i < files.length; i += 1) {
+        const uploadedPath = await uploadImageToBucket('item-images', user.auth_user_id, files[i]);
+        const { error: imgErr } = await supabase.from('item_images').insert({
+          item_id: created.id,
+          image_path: uploadedPath,
+          is_primary: i === 0,
+        });
+        if (imgErr) throw imgErr;
+      }
+
+      showToast('Item listed!');
+      window.location.href = `item-details.html?id=${created.id}`;
+    } catch (err) {
+      alertBox.innerHTML = `<div class="alert alert-error">${escapeHtml(err.message)}</div>`;
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+}
+
+async function initMyListings(user) {
+  const statsEl = document.getElementById('owner-stats');
+  const gridEl = document.getElementById('my-listings-grid');
+  gridEl.innerHTML = renderSkeletonGrid(4);
+
+  try {
+    const [statsRes, itemsRes] = await Promise.all([
+      supabase.rpc('get_owner_stats'),
+      supabase
+        .from('items')
+        .select('*, categories(name), item_images(id, image_path, is_primary)')
+        .eq('owner_id', user.id)
+        .neq('status', 'Removed')
+        .order('created_at', { ascending: false }),
+    ]);
+
+    if (statsRes.error) throw statsRes.error;
+    if (itemsRes.error) throw itemsRes.error;
+
+    const s = statsRes.data || {};
+    statsEl.innerHTML = `
+      <div class="card"><div class="text-small text-muted">Total Earnings</div><div class="text-price" style="font-size:22px;">${formatCurrency(s.total_earnings || 0)}</div></div>
+      <div class="card"><div class="text-small text-muted">Active Rentals</div><div class="text-price" style="font-size:22px;">${s.active_rentals || 0}</div></div>
+      <div class="card"><div class="text-small text-muted">Completed Rentals</div><div class="text-price" style="font-size:22px;">${s.completed_rentals || 0}</div></div>
+    `;
+
+    const items = (itemsRes.data || []).map(normalizeItemCard);
+    if (items.length === 0) {
+      gridEl.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><p>You haven't listed any items yet.</p><a href="list-item.html" class="btn btn-accent btn-sm">List Your First Item</a></div>`;
+      return;
+    }
+
+    gridEl.innerHTML = items.map((item) => `
+      <div class="card">
+        <div class="item-card-media" style="border-radius:12px;margin-bottom:12px;">
+          <img src="${escapeHtml(assetUrl(item.primary_image))}" alt="${escapeHtml(item.name)}" onerror="this.src='${PLACEHOLDER_IMG}'">
+          <span class="badge ${statusBadgeClass(item.status)} item-card-badge">${escapeHtml(item.status)}</span>
+        </div>
+        <h3>${escapeHtml(item.name)}</h3>
+        <div class="text-price mt-2">${formatCurrency(item.price_per_day)} / day</div>
+        <div class="text-small text-muted mb-3">Deposit: ${formatCurrency(item.deposit_amount)}</div>
+        <div class="flex-gap">
+          <a href="item-details.html?id=${item.id}" class="btn btn-secondary btn-sm">View</a>
+          <button type="button" class="btn btn-secondary btn-sm toggle-status-btn" data-id="${item.id}" data-status="${item.status}">
+            ${item.status === 'Available' ? 'Pause' : 'Activate'}
+          </button>
+          <button type="button" class="btn btn-danger btn-sm remove-item-btn" data-id="${item.id}">Remove</button>
+        </div>
+      </div>
+    `).join('');
+
+    gridEl.querySelectorAll('.toggle-status-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const nextStatus = btn.dataset.status === 'Available' ? 'Paused' : 'Available';
+        try {
+          const { error } = await supabase
+            .from('items')
+            .update({ status: nextStatus })
+            .eq('id', Number(btn.dataset.id))
+            .eq('owner_id', user.id);
+          if (error) throw error;
+          showToast(`Listing ${nextStatus.toLowerCase()}.`);
+          initMyListings(user);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    });
+
+    gridEl.querySelectorAll('.remove-item-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Remove this listing?')) return;
+        try {
+          const { error } = await supabase
+            .from('items')
+            .update({ status: 'Removed' })
+            .eq('id', Number(btn.dataset.id))
+            .eq('owner_id', user.id);
+          if (error) throw error;
+          showToast('Listing removed.');
+          initMyListings(user);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    });
+  } catch (err) {
+    gridEl.innerHTML = `<div class="error-state" style="grid-column:1/-1;"><p>${escapeHtml(err.message)}</p></div>`;
+  }
+}

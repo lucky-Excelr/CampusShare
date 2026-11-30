@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Student Verifications — CampusShare Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../frontend/assets/css/style.css">
+  <link rel="stylesheet" href="../frontend/assets/css/components.css">
+</head>
+<body data-page="admin-verifications">
+  <div class="admin-layout">
+    <aside id="admin-sidebar" class="admin-sidebar"></aside>
+    <main class="admin-main">
+      <div class="section-header">
+        <h1>Student ID Verifications</h1>
+        <div class="flex-gap">
+          <select class="select" id="verif-status-filter" style="width:auto;">
+            <option value="Pending">Pending</option>
+            <option value="Verified">Verified</option>
+            <option value="Rejected">Rejected</option>
+            <option value="All">All</option>
+          </select>
+          <button type="button" id="admin-menu-toggle" class="btn btn-secondary btn-sm mobile-only">Menu</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Student</th><th>USN</th><th>Department</th><th>ID Card</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody id="verifications-body"></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+  <script type="module" src="../frontend/assets/js/api.js"></script>
+  <script type="module" src="../frontend/assets/js/admin.js"></script>
+</body>
+</html>

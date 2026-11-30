@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin Dashboard — CampusShare</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../frontend/assets/css/style.css">
+  <link rel="stylesheet" href="../frontend/assets/css/components.css">
+</head>
+<body data-page="admin-dashboard">
+  <div class="admin-layout">
+    <aside id="admin-sidebar" class="admin-sidebar"></aside>
+    <main class="admin-main">
+      <div class="section-header">
+        <h1>Platform Overview</h1>
+        <button type="button" id="admin-menu-toggle" class="btn btn-secondary btn-sm mobile-only">Menu</button>
+      </div>
+
+      <div id="admin-stats-grid" class="stats-grid mb-4"></div>
+
+      <div class="card">
+        <h2 class="mb-3">Manage Categories</h2>
+        <form id="add-category-form" class="flex-gap mb-4">
+          <input class="input" type="text" name="name" placeholder="New category name" style="max-width:300px;" required>
+          <button type="submit" class="btn btn-primary">Add Category</button>
+        </form>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>ID</th><th>Name</th><th>Type</th><th>Actions</th></tr></thead>
+            <tbody id="admin-categories-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="../frontend/assets/js/api.js"></script>
+  <script type="module" src="../frontend/assets/js/admin.js"></script>
+</body>
+</html>
