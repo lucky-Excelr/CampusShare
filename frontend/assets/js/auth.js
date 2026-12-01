@@ -216,6 +216,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           throw new Error('An account with these details already exists.');
         }
 
+        // 1. Upload ID card BEFORE signUp so handle_new_auth_user() atomically creates
+        //    both public.users and public.student_verifications in one transaction.
+        const pendingFolder = `pending/${crypto.randomUUID()}`;
+        const idCardPath = await uploadImageToBucket('id-cards', pendingFolder, idCardFile);
+
         const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
           email,
           password,
@@ -227,6 +232,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               mobile,
               department,
               semester,
+              id_card_path: idCardPath,
             },
           },
         });
@@ -234,9 +240,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (signUpErr) throw signUpErr;
         if (!signUpData.user) throw new Error('Registration failed. Please try again.');
 
-        const folder = signUpData.session ? signUpData.user.id : `pending/${signUpData.user.id}`;
-        const idCardPath = await uploadImageToBucket('id-cards', folder, idCardFile);
-
+        // Idempotent fallback in case the trigger did not attach the verification row
         const { error: verErr } = await supabase.rpc('attach_student_verification', {
           p_auth_user_id: signUpData.user.id,
           p_id_card_path: idCardPath,

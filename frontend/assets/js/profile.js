@@ -9,6 +9,7 @@ import {
   setButtonLoading,
   initStudentShell,
   renderItemCard,
+  uploadImageToBucket,
 } from './api.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -41,6 +42,20 @@ document.addEventListener('DOMContentLoaded', async () => {
                   <span class="badge badge-neutral">★ ${Number(p.rating_avg || 0).toFixed(1)} (${p.rating_count})</span>
                 </div>
               </div>
+
+              ${is_self && p.verification_status !== 'Verified' ? `
+                <div class="card mb-4" style="border-color:var(--warning);">
+                  <h3 class="mb-2">College ID Verification</h3>
+                  <p class="text-small text-muted mb-3">Upload or re-submit your college ID card (JPG, PNG, WEBP, max 2 MB) for admin approval.</p>
+                  <form id="reupload-id-form" class="flex-gap" style="align-items:flex-end;">
+                    <div class="form-group" style="flex:1;min-width:220px;margin-bottom:0;">
+                      <label class="form-label" for="reupload_id_card">College ID Card Image</label>
+                      <input class="input" type="file" id="reupload_id_card" name="id_card" accept="image/jpeg,image/png,image/webp" required>
+                    </div>
+                    <button type="submit" id="reupload-id-btn" class="btn btn-primary">Submit ID Card</button>
+                  </form>
+                </div>
+              ` : ''}
 
               ${is_self ? `
                 <div class="mt-4">
@@ -103,6 +118,33 @@ document.addEventListener('DOMContentLoaded', async () => {
           </aside>
         </div>
       `;
+
+      const reuploadForm = document.getElementById('reupload-id-form');
+      if (reuploadForm) {
+        reuploadForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const btn = document.getElementById('reupload-id-btn');
+          const file = reuploadForm.id_card.files?.[0];
+          if (!file) {
+            showToast('Please select your college ID card image.', 'error');
+            return;
+          }
+          setButtonLoading(btn, true, 'Uploading...');
+          try {
+            const idCardPath = await uploadImageToBucket('id-cards', user.auth_user_id, file);
+            const { error: subErr } = await supabase.rpc('submit_student_id_card', {
+              p_id_card_path: idCardPath,
+            });
+            if (subErr) throw subErr;
+            showToast('ID card submitted for admin verification.');
+            load();
+          } catch (err) {
+            showToast(err.message, 'error');
+          } finally {
+            setButtonLoading(btn, false);
+          }
+        });
+      }
 
       const form = document.getElementById('edit-profile-form');
       if (form) {

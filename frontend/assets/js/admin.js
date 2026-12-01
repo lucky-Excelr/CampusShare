@@ -225,11 +225,15 @@ async function initAdminVerifications() {
           <td><strong>${escapeHtml(v.full_name)}</strong><div class="text-small text-muted">${escapeHtml(v.email)}</div></td>
           <td>${escapeHtml(v.usn)}</td>
           <td>${escapeHtml(v.department)} (Sem ${v.semester})</td>
-          <td><button type="button" class="btn btn-secondary btn-sm view-id-btn" data-path="${escapeHtml(v.id_card_path)}">View ID Card</button></td>
+          <td>
+            ${v.id_card_path
+              ? `<button type="button" class="btn btn-secondary btn-sm view-id-btn" data-path="${escapeHtml(v.id_card_path)}">View ID Card</button>`
+              : '<span class="badge badge-neutral">No ID uploaded</span>'}
+          </td>
           <td><span class="badge ${statusBadgeClass(v.review_status)}">${escapeHtml(v.review_status)}</span></td>
           <td>
             <div class="flex-gap">
-              <button type="button" class="btn btn-primary btn-sm verify-btn" data-user="${v.user_id}" data-action="Verified">Approve</button>
+              <button type="button" class="btn btn-primary btn-sm verify-btn" data-user="${v.user_id}" data-action="Verified" ${v.id_card_path ? '' : 'disabled title="Student has not uploaded an ID card yet"'}>Approve</button>
               <button type="button" class="btn btn-danger btn-sm verify-btn" data-user="${v.user_id}" data-action="Rejected">Reject</button>
             </div>
           </td>
