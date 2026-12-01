@@ -456,7 +456,7 @@ const THEME_STORAGE_KEY = 'campusshare_theme';
  */
 export function getTheme() {
   const saved = localStorage.getItem(THEME_STORAGE_KEY);
-  return saved === 'dark' ? 'dark' : 'light';
+  return saved === 'light' ? 'light' : 'dark';
 }
 
 /**
