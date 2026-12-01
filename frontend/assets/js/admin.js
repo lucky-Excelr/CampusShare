@@ -12,6 +12,7 @@ import {
   setButtonLoading,
   getSessionProfile,
   getSignedStorageUrl,
+  renderThemeToggleButton,
 } from './api.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -88,7 +89,10 @@ function renderAdminShell(activeKey) {
     ${links.map((l) => `
       <a href="${l.href}" class="nav-link ${l.key === activeKey ? 'active' : ''}">${l.label}</a>
     `).join('')}
-    <button type="button" id="admin-logout-btn" class="btn btn-danger btn-sm mt-4">Logout</button>
+    <div class="mt-4 flex-gap">
+      ${renderThemeToggleButton()}
+    </div>
+    <button type="button" id="admin-logout-btn" class="btn btn-danger btn-sm mt-2">Logout</button>
   `;
 
   document.getElementById('admin-logout-btn').addEventListener('click', async () => {

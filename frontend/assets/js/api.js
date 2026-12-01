@@ -302,6 +302,7 @@ export async function initStudentShell(activeKey, { requireAuth = true } = {}) {
           `).join('')}
         </nav>
         <div class="header-actions">
+          ${renderThemeToggleButton()}
           <a href="notifications.html" class="icon-btn" aria-label="Notifications">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
@@ -447,3 +448,87 @@ export function renderSkeletonGrid(count = 4) {
 // Expose globals for inline attributes if needed
 window.PLACEHOLDER_IMG = PLACEHOLDER_IMG;
 window.assetUrl = assetUrl;
+
+const THEME_STORAGE_KEY = 'campusshare_theme';
+
+/**
+ * Returns the active theme ('light' or 'dark') from localStorage.
+ */
+export function getTheme() {
+  const saved = localStorage.getItem(THEME_STORAGE_KEY);
+  return saved === 'dark' ? 'dark' : 'light';
+}
+
+/**
+ * Applies the selected theme to the document root and updates toggle buttons.
+ */
+export function applyTheme(theme) {
+  const next = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', next);
+  document.documentElement.style.colorScheme = next;
+  localStorage.setItem(THEME_STORAGE_KEY, next);
+  document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+    btn.innerHTML = themeToggleInnerHtml(next);
+    btn.setAttribute('aria-label', next === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+    btn.setAttribute('title', next === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+  });
+}
+
+function themeToggleInnerHtml(theme) {
+  if (theme === 'dark') {
+    return `
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="12" cy="12" r="5"/>
+        <line x1="12" y1="1" x2="12" y2="3"/>
+        <line x1="12" y1="21" x2="12" y2="23"/>
+        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+        <line x1="1" y1="12" x2="3" y2="12"/>
+        <line x1="21" y1="12" x2="23" y2="12"/>
+        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+      </svg>
+      <span>Light</span>
+    `;
+  }
+  return `
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+    </svg>
+    <span>Dark</span>
+  `;
+}
+
+/**
+ * Returns HTML for a theme toggle button.
+ */
+export function renderThemeToggleButton(extraClass = '') {
+  const theme = getTheme();
+  const label = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+  return `<button type="button" data-theme-toggle class="theme-toggle-btn ${extraClass}" aria-label="${label}" title="${label}">${themeToggleInnerHtml(theme)}</button>`;
+}
+
+/**
+ * Toggles between light and dark theme.
+ */
+export function toggleTheme() {
+  applyTheme(getTheme() === 'dark' ? 'light' : 'dark');
+}
+
+// Apply saved theme immediately on module load
+applyTheme(getTheme());
+
+// Event delegation for any [data-theme-toggle] button (header, sidebar, or standalone auth pages)
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-theme-toggle]')) {
+    toggleTheme();
+  }
+});
+
+// Auto-mount a floating toggle on standalone pages (login, register, admin login) without a shell header/sidebar
+document.addEventListener('DOMContentLoaded', () => {
+  const hasShell = document.getElementById('app-header') || document.getElementById('admin-sidebar');
+  if (!hasShell && !document.querySelector('[data-theme-toggle]')) {
+    document.body.insertAdjacentHTML('beforeend', renderThemeToggleButton('theme-float-btn'));
+  }
+});
