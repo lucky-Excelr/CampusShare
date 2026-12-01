@@ -202,6 +202,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       setButtonLoading(btn, true, 'Submitting...');
       try {
+        // Clear any stale local session so pending ID-card upload runs as anon
+        // (matching id_cards_insert_pending_anon) instead of failing RLS as authenticated.
+        const { data: { session: existingSession } } = await supabase.auth.getSession();
+        if (existingSession) {
+          await supabase.auth.signOut({ scope: 'local' });
+        }
+
         const { data: avail, error: availErr } = await supabase.rpc('check_registration_available', {
           p_email: email,
           p_usn: usn,
