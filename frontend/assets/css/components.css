@@ -302,6 +302,11 @@
   font-size: 14px;
 }
 
+.select option {
+  background: var(--surface-solid, #131318);
+  color: var(--text);
+}
+
 .textarea {
   min-height: 96px;
   resize: vertical;
@@ -423,23 +428,26 @@
 .toast {
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);
-  color: #FFFFFF;
+  color: var(--text);
   font-size: 14px;
   font-weight: 500;
   box-shadow: var(--shadow-md);
-  background: var(--text);
+  background: var(--surface-solid, #131318);
+  border: 1px solid var(--border);
 }
 
-.toast-success { background: var(--success); }
-.toast-error { background: var(--error); }
-.toast-warning { background: var(--warning); color: var(--text); }
+.toast-success { background: var(--success); color: #0A0A0D; border-color: transparent; }
+.toast-error { background: var(--error); color: #FFFFFF; border-color: transparent; }
+.toast-warning { background: var(--warning); color: #0A0A0D; border-color: transparent; }
 
 /* Modals */
 .modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: rgba(15, 23, 42, 0.5);
+  background: rgba(5, 5, 8, 0.72);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -450,6 +458,9 @@
   width: 100%;
   max-width: 480px;
   background: var(--surface);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: var(--space-5);
   box-shadow: var(--shadow-md);

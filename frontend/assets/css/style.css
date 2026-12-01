@@ -2,6 +2,7 @@
 
 :root,
 :root[data-theme="dark"] {
+  color-scheme: dark;
   /* Brand — Crimson Red SaaS (Default Dark Theme) */
   --primary: #EF233C;
   --primary-dark: #E63946;
@@ -50,6 +51,7 @@
 }
 
 :root[data-theme="light"] {
+  color-scheme: light;
   /* Brand */
   --primary: #4F46E5;
   --primary-dark: #3730A3;
@@ -271,11 +273,13 @@ img {
   right: 0;
   z-index: 40;
   background: var(--surface);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border-top: 1px solid var(--border);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   height: 64px;
-  box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.35);
 }
 
 .bottom-nav-item {
@@ -351,11 +355,14 @@ img {
   height: 46px;
   border-radius: var(--radius-full);
   background: var(--accent);
-  color: #0F172A;
+  color: #FFFFFF;
   font-weight: 600;
   font-size: 14px;
   box-shadow: var(--shadow-md);
   text-decoration: none !important;
+}
+:root[data-theme="light"] .fab-list-item {
+  color: #0F172A;
 }
 
 /* Theme Toggle */
