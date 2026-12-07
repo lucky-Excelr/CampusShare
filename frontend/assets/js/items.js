@@ -406,6 +406,7 @@ async function initItemDetails(user) {
 
           ${is_owner ? `
             <div class="alert alert-info mt-4">This is your own listing. Manage it from <a href="my-listings.html">My Listings</a>.</div>
+            <button type="button" id="edit-item-details-btn" class="btn btn-primary btn-full">Edit Price &amp; Details</button>
           ` : `
             <form id="booking-request-form" class="mt-4">
               <div class="form-group">
@@ -495,6 +496,13 @@ async function initItemDetails(user) {
         } finally {
           setButtonLoading(btn, false);
         }
+      });
+    }
+
+    const editDetailsBtn = document.getElementById('edit-item-details-btn');
+    if (editDetailsBtn) {
+      editDetailsBtn.addEventListener('click', () => {
+        openEditItemModal(item, user, () => initItemDetails(user));
       });
     }
 
@@ -647,6 +655,123 @@ async function initListItemForm(user) {
   });
 }
 
+/**
+ * Opens a modal for the item owner to edit listing details and pricing.
+ */
+function openEditItemModal(item, user, onSaved) {
+  const existingModal = document.getElementById('edit-listing-modal');
+  if (existingModal) existingModal.remove();
+
+  const modal = document.createElement('div');
+  modal.id = 'edit-listing-modal';
+  modal.className = 'modal-backdrop';
+  modal.innerHTML = `
+    <div class="modal-card">
+      <div class="flex-between mb-3">
+        <h2>Edit Listing &amp; Price</h2>
+        <button type="button" id="close-edit-modal" class="btn btn-secondary btn-sm">Close</button>
+      </div>
+      <form id="edit-listing-form">
+        <div class="form-group">
+          <label class="form-label" for="edit_name">Item Name</label>
+          <input class="input" type="text" id="edit_name" name="name" value="${escapeHtml(item.name)}" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="edit_desc">Description</label>
+          <textarea class="textarea" id="edit_desc" name="description" required>${escapeHtml(item.description || '')}</textarea>
+        </div>
+        <div class="form-row form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="edit_cond">Condition</label>
+            <select class="select" id="edit_cond" name="item_condition">
+              ${['New', 'Like New', 'Good', 'Fair'].map((c) => `<option value="${c}" ${item.item_condition === c ? 'selected' : ''}>${c}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="edit_loc">Pickup Location</label>
+            <input class="input" type="text" id="edit_loc" name="pickup_location" value="${escapeHtml(item.pickup_location || '')}" required>
+          </div>
+        </div>
+        <div class="form-row form-row-3">
+          <div class="form-group">
+            <label class="form-label" for="edit_hr">Price / Hour (₹)</label>
+            <input class="input" type="number" step="0.01" min="0" id="edit_hr" name="price_per_hour" value="${item.price_per_hour != null ? item.price_per_hour : ''}">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="edit_day">Price / Day (₹)</label>
+            <input class="input" type="number" step="0.01" min="0" id="edit_day" name="price_per_day" value="${item.price_per_day}" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="edit_dep">Deposit (₹)</label>
+            <input class="input" type="number" step="0.01" min="0" id="edit_dep" name="deposit_amount" value="${item.deposit_amount}" required>
+          </div>
+        </div>
+        <div class="flex-gap">
+          <button type="submit" id="save-edit-listing-btn" class="btn btn-primary">Save Changes</button>
+          <button type="button" id="cancel-edit-modal" class="btn btn-secondary">Cancel</button>
+        </div>
+      </form>
+    </div>
+  `;
+  document.body.appendChild(modal);
+
+  const closeModal = () => modal.remove();
+  modal.querySelector('#close-edit-modal').addEventListener('click', closeModal);
+  modal.querySelector('#cancel-edit-modal').addEventListener('click', closeModal);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) closeModal();
+  });
+
+  const editForm = modal.querySelector('#edit-listing-form');
+  editForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const saveBtn = modal.querySelector('#save-edit-listing-btn');
+    const name = editForm.name.value.trim();
+    const description = editForm.description.value.trim();
+    const pickup_location = editForm.pickup_location.value.trim();
+    const price_per_hour = editForm.price_per_hour.value;
+    const price_per_day = Number(editForm.price_per_day.value);
+    const deposit_amount = Number(editForm.deposit_amount.value);
+
+    if (
+      name.length < 3 ||
+      description.length < 10 ||
+      pickup_location.length < 3 ||
+      (price_per_hour !== '' && Number(price_per_hour) < 0) ||
+      price_per_day < 0 ||
+      deposit_amount < 0
+    ) {
+      showToast('Please enter valid listing details and prices.', 'error');
+      return;
+    }
+
+    setButtonLoading(saveBtn, true, 'Saving...');
+    try {
+      const { error } = await supabase
+        .from('items')
+        .update({
+          name,
+          description,
+          item_condition: editForm.item_condition.value,
+          pickup_location,
+          price_per_hour: price_per_hour !== '' ? Number(Number(price_per_hour).toFixed(2)) : null,
+          price_per_day: Number(price_per_day.toFixed(2)),
+          deposit_amount: Number(deposit_amount.toFixed(2)),
+        })
+        .eq('id', Number(item.id))
+        .eq('owner_id', user.id);
+      if (error) throw error;
+      showToast('Listing updated.');
+      closeModal();
+      if (onSaved) onSaved();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setButtonLoading(saveBtn, false);
+    }
+  });
+}
+
 async function initMyListings(user) {
   const statsEl = document.getElementById('owner-stats');
   const gridEl = document.getElementById('my-listings-grid');
@@ -690,6 +815,7 @@ async function initMyListings(user) {
         <div class="text-small text-muted mb-3">Deposit: ${formatCurrency(item.deposit_amount)}</div>
         <div class="flex-gap">
           <a href="item-details.html?id=${item.id}" class="btn btn-secondary btn-sm">View</a>
+          <button type="button" class="btn btn-secondary btn-sm edit-item-btn" data-id="${item.id}">Edit</button>
           <button type="button" class="btn btn-secondary btn-sm toggle-status-btn" data-id="${item.id}" data-status="${item.status}">
             ${item.status === 'Available' ? 'Pause' : 'Activate'}
           </button>
@@ -697,6 +823,13 @@ async function initMyListings(user) {
         </div>
       </div>
     `).join('');
+
+    gridEl.querySelectorAll('.edit-item-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = items.find((x) => Number(x.id) === Number(btn.dataset.id));
+        if (item) openEditItemModal(item, user, () => initMyListings(user));
+      });
+    });
 
     gridEl.querySelectorAll('.toggle-status-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {

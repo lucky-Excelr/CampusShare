@@ -44,7 +44,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             </div>
           </div>
           <div class="flex-gap">
-            ${n.link_url ? `<a href="${escapeHtml(n.link_url)}" class="btn btn-secondary btn-sm">Open</a>` : ''}
+            ${n.link_url && !/^(javascript|data):/i.test(n.link_url.trim()) ? `<a href="${escapeHtml(n.link_url)}" class="btn btn-secondary btn-sm">Open</a>` : ''}
             ${!n.is_read ? `<button type="button" class="btn btn-secondary btn-sm mark-one-btn" data-id="${n.id}">Mark Read</button>` : ''}
           </div>
         </div>
