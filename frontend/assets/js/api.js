@@ -148,10 +148,10 @@ export function formatDateTime(dtStr) {
  */
 export function statusBadgeClass(status) {
   const s = String(status || '').toLowerCase();
-  if (['available', 'verified', 'confirmed', 'completed', 'fulfilled', 'paid', 'approved', 'resolved'].includes(s)) {
+  if (['available', 'verified', 'confirmed', 'completed', 'fulfilled', 'paid', 'successful', 'approved', 'resolved'].includes(s)) {
     return 'badge-success';
   }
-  if (['pending', 'offers received', 'extension requested', 'requested', 'paused', 'partially refunded'].includes(s)) {
+  if (['pending', 'payment initiated', 'verification pending', 'offers received', 'extension requested', 'requested', 'paused', 'partially refunded'].includes(s)) {
     return 'badge-warning';
   }
   if (['open', 'active', 'refunded'].includes(s)) {
@@ -282,12 +282,15 @@ export async function initStudentShell(activeKey, { requireAuth = true } = {}) {
     { key: 'explore', label: 'Explore Items', href: 'explore.html' },
     { key: 'categories', label: 'Categories', href: 'categories.html' },
     { key: 'required', label: 'Required Items', href: 'required-items.html' },
-    { key: 'list-item', label: 'List Your Item', href: 'list-item.html' },
     { key: 'bookings', label: 'My Bookings', href: 'my-bookings.html' },
     { key: 'messages', label: 'Messages', href: 'messages.html' },
-    { key: 'notifications', label: 'Notifications', href: 'notifications.html' },
-    { key: 'profile', label: 'My Profile', href: 'profile.html' },
   ];
+
+  const renderNavLink = (item) => `
+    <a href="${item.href}" class="nav-link ${item.key === activeKey ? 'active' : ''}">
+      <span>${item.label}</span>
+    </a>
+  `;
 
   if (headerMount) {
     headerMount.className = 'site-header';
@@ -297,21 +300,88 @@ export async function initStudentShell(activeKey, { requireAuth = true } = {}) {
           <span><span class="brand-campus">Campus</span><span class="brand-share">Share</span></span>
         </a>
         <nav class="desktop-nav" aria-label="Main navigation">
-          ${navItems.map((item) => `
-            <a href="${item.href}" class="nav-link ${item.key === activeKey ? 'active' : ''}">${item.label}</a>
-          `).join('')}
+          ${navItems.map(renderNavLink).join('')}
         </nav>
         <div class="header-actions">
-          ${renderThemeToggleButton()}
-          <a href="notifications.html" class="icon-btn" aria-label="Notifications">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <div id="nav-search-wrap" class="nav-search-wrap">
+            <button type="button" id="nav-search-btn" class="icon-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="nav-search-popover" aria-label="Search items" title="Search items">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+            </button>
+            <div id="nav-search-popover" class="nav-search-popover hidden" role="search" aria-label="Search items">
+              <form id="nav-search-form" class="nav-search-form">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8"/>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                </svg>
+                <input type="search" id="nav-search-input" placeholder="Search Arduino, calculators, books and tools..." autocomplete="off" aria-label="Search items">
+                <button type="button" id="nav-search-close" class="nav-search-close" aria-label="Close search">&times;</button>
+              </form>
+              <div id="nav-search-results" class="nav-search-results hidden"></div>
+            </div>
+          </div>
+          <a href="notifications.html" class="icon-btn ${activeKey === 'notifications' ? 'active' : ''}" aria-label="Notifications" title="Notifications">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
               <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
             </svg>
             <span id="header-notif-badge" class="notif-count-badge hidden">0</span>
           </a>
-          <button type="button" id="logout-btn" class="btn btn-secondary btn-sm">Logout</button>
+          <div class="profile-menu">
+            <button type="button" id="profile-menu-btn" class="avatar-btn ${activeKey === 'profile' ? 'active' : ''}" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu" title="Account">
+              <span id="nav-avatar-initials" class="avatar-initials" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="8" r="4"/>
+                  <path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/>
+                </svg>
+              </span>
+            </button>
+            <div id="profile-dropdown" class="profile-dropdown hidden" role="menu" aria-labelledby="profile-menu-btn">
+              <a href="profile.html" class="dropdown-item ${activeKey === 'profile' ? 'active' : ''}" role="menuitem">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/></svg>
+                <span>My Profile</span>
+              </a>
+              <a href="my-listings.html" class="dropdown-item" role="menuitem">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                <span>My Listings</span>
+              </a>
+              <a href="list-item.html" class="dropdown-item ${activeKey === 'list-item' ? 'active' : ''}" role="menuitem">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+                <span>List Your Item</span>
+              </a>
+              <a href="my-bookings.html" class="dropdown-item" role="menuitem">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <span>My Bookings</span>
+              </a>
+              <a href="profile.html#edit-profile-form" class="dropdown-item" role="menuitem">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                <span>Account Settings</span>
+              </a>
+              ${renderThemeToggleButton('dropdown-item dropdown-theme-btn')}
+              <div class="dropdown-divider" role="separator"></div>
+              <button type="button" id="logout-btn" class="dropdown-item dropdown-item-danger" role="menuitem">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                <span>Logout</span>
+              </button>
+            </div>
+          </div>
+          <button type="button" id="mobile-menu-btn" class="icon-btn mobile-only" aria-expanded="false" aria-controls="mobile-nav-drawer" aria-label="Toggle navigation menu">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <line x1="3" y1="6" x2="21" y2="6"/>
+              <line x1="3" y1="12" x2="21" y2="12"/>
+              <line x1="3" y1="18" x2="21" y2="18"/>
+            </svg>
+          </button>
         </div>
+      </div>
+      <div id="mobile-nav-drawer" class="mobile-nav-drawer hidden" aria-label="Mobile navigation menu">
+        <nav class="mobile-drawer-links">
+          ${navItems.map(renderNavLink).join('')}
+          <div class="dropdown-divider"></div>
+          <a href="list-item.html" class="nav-link ${activeKey === 'list-item' ? 'active' : ''}">List Your Item</a>
+        </nav>
       </div>
     `;
   }
@@ -342,16 +412,162 @@ export async function initStudentShell(activeKey, { requireAuth = true } = {}) {
     `;
   }
 
+  const handleLogout = async () => {
+    try {
+      await supabase.auth.signOut();
+      window.location.href = 'login.html';
+    } catch (e) {
+      showToast(e.message, 'error');
+    }
+  };
+
   const logoutBtn = document.getElementById('logout-btn');
-  if (logoutBtn) {
-    logoutBtn.addEventListener('click', async () => {
-      try {
-        await supabase.auth.signOut();
-        window.location.href = 'login.html';
-      } catch (e) {
-        showToast(e.message, 'error');
+  if (logoutBtn) logoutBtn.addEventListener('click', handleLogout);
+
+  // Interactive navbar search (expands inside navbar)
+  const searchWrap = document.getElementById('nav-search-wrap');
+  const searchBtn = document.getElementById('nav-search-btn');
+  const searchPopover = document.getElementById('nav-search-popover');
+  const searchForm = document.getElementById('nav-search-form');
+  const searchInput = document.getElementById('nav-search-input');
+  const searchClose = document.getElementById('nav-search-close');
+  const searchResults = document.getElementById('nav-search-results');
+
+  const closeSearchPopover = () => {
+    if (!searchPopover || !searchBtn) return;
+    if (searchWrap) searchWrap.classList.remove('is-open');
+    searchPopover.classList.add('hidden');
+    searchBtn.setAttribute('aria-expanded', 'false');
+  };
+
+  if (searchBtn && searchPopover && searchInput && searchForm && searchResults) {
+    let searchTimer = null;
+    searchBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = searchPopover.classList.contains('hidden');
+      if (searchWrap) searchWrap.classList.toggle('is-open', willOpen);
+      searchPopover.classList.toggle('hidden', !willOpen);
+      searchBtn.setAttribute('aria-expanded', String(willOpen));
+      if (willOpen) {
+        setTimeout(() => searchInput.focus(), 20);
       }
     });
+
+    if (searchClose) {
+      searchClose.addEventListener('click', () => {
+        closeSearchPopover();
+        searchBtn.focus();
+      });
+    }
+
+    searchForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = searchInput.value.trim();
+      window.location.href = q ? `explore.html?q=${encodeURIComponent(q)}` : 'explore.html';
+    });
+
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      const q = searchInput.value.trim();
+      if (q.length < 2) {
+        searchResults.innerHTML = '';
+        searchResults.classList.add('hidden');
+        return;
+      }
+      searchTimer = setTimeout(async () => {
+        try {
+          const safeQ = q.replace(/[,%()]/g, ' ').trim();
+          if (!safeQ) return;
+          searchResults.classList.remove('hidden');
+          if (!searchResults.innerHTML.trim()) {
+            searchResults.innerHTML = '<div class="nav-search-empty">Searching...</div>';
+          }
+          const { data, error } = await supabase
+            .from('items')
+            .select('id, name, price_per_day, categories(name), users!items_owner_id_fkey(is_blocked, verification_status)')
+            .eq('status', 'Available')
+            .or(`name.ilike.%${safeQ}%,description.ilike.%${safeQ}%`)
+            .limit(6);
+          if (error) throw error;
+          const valid = (data || []).filter(
+            (r) => r.users && !r.users.is_blocked && r.users.verification_status === 'Verified'
+          );
+          searchResults.classList.remove('hidden');
+          if (valid.length === 0) {
+            searchResults.innerHTML = '<div class="nav-search-empty">No matching items found.</div>';
+            return;
+          }
+          searchResults.innerHTML = valid.map((item) => `
+            <a href="item-details.html?id=${encodeURIComponent(item.id)}" class="nav-search-item">
+              <div>
+                <div class="nav-search-title">${escapeHtml(item.name)}</div>
+                <div class="text-small text-muted">${escapeHtml(item.categories?.name || 'Item')}</div>
+              </div>
+              <span class="text-price">${formatCurrency(item.price_per_day)}/d</span>
+            </a>
+          `).join('') + `<a href="explore.html?q=${encodeURIComponent(q)}" class="nav-search-all">View all results for "${escapeHtml(q)}" →</a>`;
+        } catch {
+          searchResults.classList.add('hidden');
+        }
+      }, 220);
+    });
+  }
+
+  // Profile dropdown toggle & keyboard accessibility
+  const profileMenuBtn = document.getElementById('profile-menu-btn');
+  const profileDropdown = document.getElementById('profile-dropdown');
+  if (profileMenuBtn && profileDropdown) {
+    const closeProfileMenu = () => {
+      profileDropdown.classList.add('hidden');
+      profileMenuBtn.setAttribute('aria-expanded', 'false');
+    };
+    profileMenuBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeSearchPopover();
+      const willOpen = profileDropdown.classList.contains('hidden');
+      profileDropdown.classList.toggle('hidden', !willOpen);
+      profileMenuBtn.setAttribute('aria-expanded', String(willOpen));
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.profile-menu')) closeProfileMenu();
+      if (!e.target.closest('.nav-search-wrap')) closeSearchPopover();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!profileDropdown.classList.contains('hidden')) {
+          closeProfileMenu();
+          profileMenuBtn.focus();
+        }
+        if (searchPopover && !searchPopover.classList.contains('hidden')) {
+          closeSearchPopover();
+          searchBtn.focus();
+        }
+      }
+    });
+  }
+
+  // Mobile hamburger drawer
+  const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+  const mobileDrawer = document.getElementById('mobile-nav-drawer');
+  if (mobileMenuBtn && mobileDrawer) {
+    const closeMobileDrawer = () => {
+      mobileDrawer.classList.add('hidden');
+      mobileMenuBtn.setAttribute('aria-expanded', 'false');
+    };
+    mobileMenuBtn.addEventListener('click', () => {
+      const willOpen = mobileDrawer.classList.contains('hidden');
+      mobileDrawer.classList.toggle('hidden', !willOpen);
+      mobileMenuBtn.setAttribute('aria-expanded', String(willOpen));
+    });
+    mobileDrawer.querySelectorAll('a').forEach((link) => {
+      link.addEventListener('click', closeMobileDrawer);
+    });
+  }
+
+  if (headerMount) {
+    window.addEventListener('scroll', () => {
+      headerMount.classList.toggle('is-scrolled', window.scrollY > 8);
+    }, { passive: true });
   }
 
   if (!requireAuth) return null;
@@ -362,6 +578,15 @@ export async function initStudentShell(activeKey, { requireAuth = true } = {}) {
   if (!sessionData) return null;
 
   const user = sessionData.user;
+  const initialsEl = document.getElementById('nav-avatar-initials');
+  if (initialsEl && user.full_name) {
+    const parts = String(user.full_name).trim().split(/\s+/);
+    const initials = parts.length >= 2
+      ? `${parts[0][0]}${parts[parts.length - 1][0]}`
+      : parts[0].slice(0, 2);
+    initialsEl.textContent = initials.toUpperCase();
+  }
+
   const unread = sessionData.unread_notifications || 0;
   const badge = document.getElementById('header-notif-badge');
   if (badge && unread > 0) {
@@ -388,6 +613,11 @@ export async function initStudentShell(activeKey, { requireAuth = true } = {}) {
       }
     )
     .subscribe();
+
+  // Re-sync badge from Supabase when returning via browser back/forward cache
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) refreshNotifBadge(user.id);
+  });
 
   const bannerMount = document.getElementById('verification-banner');
   if (bannerMount && user.role === 'student' && user.verification_status !== 'Verified') {

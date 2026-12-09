@@ -175,6 +175,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const mobile = registerForm.mobile.value.trim();
       const department = registerForm.department.value.trim();
       const semester = Number(registerForm.semester.value || 0);
+      const upi_id = registerForm.upi_id ? registerForm.upi_id.value.trim().toLowerCase() : '';
       const password = registerForm.password.value;
       const idCardFile = registerForm.id_card.files?.[0];
 
@@ -185,6 +186,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (!/^[0-9]{10}$/.test(mobile)) errors.mobile = 'Please enter a valid 10-digit mobile number.';
       if (department.length < 2) errors.department = 'Please enter your department.';
       if (semester < 1 || semester > 10) errors.semester = 'Semester must be between 1 and 10.';
+      if (upi_id && !/^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,32}$/.test(upi_id)) {
+        errors.upi_id = 'Enter a valid UPI ID (e.g. student@okaxis or username@ybl).';
+      }
       if (password.length < 8) errors.password = 'Password must be at least 8 characters.';
       if (!idCardFile) {
         errors.id_card = 'Please upload your college ID card photo.';
@@ -239,6 +243,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               mobile,
               department,
               semester,
+              upi_id: upi_id || null,
               id_card_path: idCardPath,
             },
           },

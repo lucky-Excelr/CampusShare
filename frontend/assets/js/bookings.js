@@ -1,6 +1,7 @@
 /**
  * Handles My Bookings, Checkout, and Booking Details (including Handover/Return OTP & Reviews).
  */
+import QRCode from 'qrcode';
 import {
   supabase,
   escapeHtml,
@@ -13,6 +14,8 @@ import {
   renderSkeletonGrid,
   uploadImageToBucket,
   getSignedStorageUrl,
+  assetUrl,
+  PLACEHOLDER_IMG,
 } from './api.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -39,7 +42,8 @@ async function initMyBookings(user) {
           *,
           items(name, pickup_location),
           borrower:users!bookings_borrower_id_fkey(full_name),
-          owner:users!bookings_owner_id_fkey(full_name)
+          owner:users!bookings_owner_id_fkey(full_name),
+          payments(amount, status, transaction_ref, payment_mode, paid_at, created_at)
         `)
         .order('created_at', { ascending: false });
 
@@ -74,6 +78,8 @@ async function initMyBookings(user) {
         const itemName = b.items?.name || 'Item';
         const borrowerName = b.borrower?.full_name || 'Borrower';
         const ownerName = b.owner?.full_name || 'Owner';
+        const payList = Array.isArray(b.payments) ? b.payments : [];
+        const latestPay = payList.length > 0 ? payList[payList.length - 1] : null;
         return `
           <a href="booking-details.html?id=${b.id}" class="card" style="text-decoration:none;color:inherit;display:flex;flex-direction:column;gap:8px;">
             <div class="flex-between">
@@ -83,7 +89,11 @@ async function initMyBookings(user) {
             <h3>${escapeHtml(itemName)}</h3>
             <p class="text-small text-muted">${formatDateTime(b.start_time)} → ${formatDateTime(b.end_time)}</p>
             <div class="text-small text-secondary">${isOwner ? `Borrower: ${escapeHtml(borrowerName)}` : `Owner: ${escapeHtml(ownerName)}`}</div>
-            <div class="text-price">Total: ${formatCurrency(b.total_amount)}</div>
+            <div class="flex-between">
+              <div class="text-price">Total: ${formatCurrency(b.total_amount)}</div>
+              ${latestPay ? `<span class="badge ${statusBadgeClass(latestPay.status)}">Pay: ${escapeHtml(latestPay.status)}</span>` : ''}
+            </div>
+            ${latestPay ? `<div class="text-small text-muted">Ref: <code>${escapeHtml(latestPay.transaction_ref)}</code> · ${formatDateTime(latestPay.paid_at || latestPay.created_at)}</div>` : ''}
           </a>
         `;
       }).join('');
@@ -125,62 +135,145 @@ async function initCheckout() {
     });
     if (payErr) throw payErr;
 
-    const { payment_id, transaction_ref, is_simulated, breakdown } = payInit;
+    const {
+      payment_id,
+      transaction_ref,
+      status: initStatus,
+      owner_upi_id,
+      owner_name,
+      price_per_day,
+      breakdown,
+    } = payInit;
+
+    const totalAmount = Number(breakdown.total_amount || 0).toFixed(2);
+    const msDiff = Math.max(0, new Date(b.end_time).getTime() - new Date(b.start_time).getTime());
+    const daysCount = Math.max(1, Math.ceil(msDiff / (1000 * 60 * 60 * 24)));
+    const note = `CampusShare Booking #${b.id}`;
+    const upiParams = new URLSearchParams({
+      pa: owner_upi_id,
+      pn: owner_name || 'CampusShare Owner',
+      am: totalAmount,
+      cu: 'INR',
+      tr: transaction_ref,
+      tn: note,
+    }).toString();
+
+    const upiUri = `upi://pay?${upiParams}`;
+    const phonepeUri = `phonepe://pay?${upiParams}`;
+    const gpayUri = `tez://upi/pay?${upiParams}`;
+    const itemImg = assetUrl(b.item_image);
 
     mount.innerHTML = `
       <div class="card">
-        ${is_simulated ? `
-          <div class="alert alert-warning">
-            <div><strong>Simulated Payment Mode:</strong> Gateway credentials are not configured. This is a clearly labelled simulated payment — not a real money transaction.</div>
+        <div class="flex-between mb-3">
+          <h2 style="margin:0;">CampusShare Payment</h2>
+          <span id="checkout-pay-status" class="badge ${statusBadgeClass(initStatus)}">Payment Status: ${escapeHtml(initStatus)}</span>
+        </div>
+
+        <div class="flex-gap mb-4" style="align-items:center;">
+          <img src="${escapeHtml(itemImg)}" alt="${escapeHtml(b.item_name)}" style="width:76px;height:58px;object-fit:cover;border-radius:10px;border:1px solid var(--border);" onerror="this.src='${PLACEHOLDER_IMG}'">
+          <div>
+            <h3 style="margin:0;">${escapeHtml(b.item_name)}</h3>
+            <div class="text-small text-muted">Owner: ${escapeHtml(owner_name)} · UPI: <code>${escapeHtml(owner_upi_id)}</code></div>
+            <div class="text-small text-muted">Campus Pickup: ${escapeHtml(b.pickup_location)}</div>
           </div>
-        ` : ''}
+        </div>
 
-        <h2>${escapeHtml(b.item_name)}</h2>
-        <p class="text-small text-muted mt-2">${formatDateTime(b.start_time)} → ${formatDateTime(b.end_time)}</p>
-        <p class="text-small text-muted">Campus Pickup: ${escapeHtml(b.pickup_location)}</p>
-
-        <div class="price-breakdown mt-4">
+        <div class="price-breakdown">
+          <div class="price-row"><span>Rental Period</span><span>${formatDateTime(b.start_time)} → ${formatDateTime(b.end_time)}</span></div>
+          <div class="price-row"><span>Duration (${daysCount} day${daysCount > 1 ? 's' : ''})</span><span>${formatCurrency(price_per_day)} / day</span></div>
           <div class="price-row"><span>Item Rent</span><span>${formatCurrency(breakdown.rent_amount)}</span></div>
           <div class="price-row"><span>Refundable Security Deposit</span><span>${formatCurrency(breakdown.deposit_amount)}</span></div>
           <div class="price-row"><span>Additional Charges</span><span>${formatCurrency(breakdown.extra_charges)}</span></div>
-          <div class="price-row total"><span>Final Payable Amount</span><span>${formatCurrency(breakdown.total_amount)}</span></div>
+          <div class="price-row total"><span>Total Amount (UPI Only)</span><span>${formatCurrency(breakdown.total_amount)}</span></div>
         </div>
 
-        <p class="text-small text-muted mb-3">Transaction Ref: <code>${escapeHtml(transaction_ref)}</code></p>
+        <p class="text-small text-muted mb-3">Transaction Ref: <code>${escapeHtml(transaction_ref)}</code> · Payment Method: <strong>UPI Only</strong></p>
+
+        <div class="flex-gap mb-3">
+          <button type="button" id="upi-any-btn" class="btn btn-primary">Pay Using Any UPI App</button>
+          <button type="button" id="upi-phonepe-btn" class="btn btn-secondary btn-sm">PhonePe</button>
+          <button type="button" id="upi-gpay-btn" class="btn btn-secondary btn-sm">Google Pay</button>
+        </div>
+
+        <div class="card mb-4" style="text-align:center;background:var(--bg);">
+          <p class="text-small text-muted mb-2">OR Scan QR Code with any UPI app</p>
+          <div style="display:inline-block;padding:12px;background:#FFFFFF;border-radius:12px;">
+            <canvas id="upi-qr-canvas"></canvas>
+          </div>
+          <div class="mt-3">
+            <button type="button" id="download-qr-btn" class="btn btn-secondary btn-sm">Download QR Code</button>
+          </div>
+        </div>
+
+        <div id="upi-verify-note" class="alert alert-info">
+          <div>After completing the transfer in your UPI app, click <strong>I Have Completed Payment</strong>. Your booking will be confirmed once the owner or admin verifies receipt.</div>
+        </div>
 
         <div class="flex-gap">
-          <button type="button" id="pay-success-btn" class="btn btn-accent">
-            ${is_simulated ? 'Complete Simulated Payment' : 'Pay Now'}
+          <button type="button" id="upi-completed-btn" class="btn btn-accent" ${initStatus === 'Verification Pending' ? 'disabled' : ''}>
+            ${initStatus === 'Verification Pending' ? 'Verification Pending' : 'I Have Completed Payment'}
           </button>
-          ${is_simulated ? '<button type="button" id="pay-fail-btn" class="btn btn-danger">Simulate Failed Payment</button>' : ''}
-          <a href="booking-details.html?id=${bookingId}" class="btn btn-secondary">Back</a>
+          <a href="booking-details.html?id=${bookingId}" class="btn btn-secondary">Back to Booking</a>
         </div>
       </div>
     `;
 
-    const verify = async (result, btn) => {
-      setButtonLoading(btn, true, 'Verifying on server...');
-      try {
-        const { data: vRes, error: vErr } = await supabase.rpc('verify_payment', {
-          p_payment_id: Number(payment_id),
-          p_simulate_result: result,
-        });
-        if (vErr) throw vErr;
-        if (vRes.failed) {
-          throw new Error(vRes.message || 'Payment failed.');
-        }
-        showToast(vRes.message);
-        window.location.href = `booking-details.html?id=${bookingId}`;
-      } catch (err) {
-        showToast(err.message, 'error');
-        setButtonLoading(btn, false);
-      }
+    const canvas = document.getElementById('upi-qr-canvas');
+    if (canvas) {
+      await QRCode.toCanvas(canvas, upiUri, { width: 220, margin: 1 });
+    }
+
+    const updateStatusBadge = (newStatus) => {
+      const badge = document.getElementById('checkout-pay-status');
+      if (!badge) return;
+      badge.className = `badge ${statusBadgeClass(newStatus)}`;
+      badge.textContent = `Payment Status: ${newStatus}`;
     };
 
-    document.getElementById('pay-success-btn').addEventListener('click', (e) => verify('success', e.currentTarget));
-    const failBtn = document.getElementById('pay-fail-btn');
-    if (failBtn) {
-      failBtn.addEventListener('click', (e) => verify('fail', e.currentTarget));
+    const launchUpiIntent = async (targetUri) => {
+      try {
+        const { data: res } = await supabase.rpc('mark_upi_payment_initiated', {
+          p_payment_id: Number(payment_id),
+        });
+        if (res?.status) updateStatusBadge(res.status);
+      } catch {
+        // Non-blocking: still attempt to open UPI app
+      }
+      window.location.href = targetUri;
+    };
+
+    document.getElementById('upi-any-btn').addEventListener('click', () => launchUpiIntent(upiUri));
+    document.getElementById('upi-phonepe-btn').addEventListener('click', () => launchUpiIntent(phonepeUri));
+    document.getElementById('upi-gpay-btn').addEventListener('click', () => launchUpiIntent(gpayUri));
+
+    document.getElementById('download-qr-btn').addEventListener('click', () => {
+      if (!canvas) return;
+      const link = document.createElement('a');
+      link.download = `campusshare-upi-${transaction_ref}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    });
+
+    const completedBtn = document.getElementById('upi-completed-btn');
+    if (completedBtn) {
+      completedBtn.addEventListener('click', async () => {
+        setButtonLoading(completedBtn, true, 'Submitting...');
+        try {
+          const { data: subRes, error: subErr } = await supabase.rpc('submit_upi_payment_for_verification', {
+            p_payment_id: Number(payment_id),
+          });
+          if (subErr) throw subErr;
+          updateStatusBadge(subRes.status || 'Verification Pending');
+          showToast(subRes.message);
+          setTimeout(() => {
+            window.location.replace(`booking-details.html?id=${bookingId}`);
+          }, 800);
+        } catch (err) {
+          showToast(err.message, 'error');
+          setButtonLoading(completedBtn, false);
+        }
+      });
     }
   } catch (err) {
     mount.innerHTML = `<div class="error-state"><p>${escapeHtml(err.message)}</p></div>`;
@@ -212,7 +305,17 @@ async function initBookingDetails(user) {
     );
 
     const steps = ['Requested', 'Approved', 'Confirmed', 'Active', 'Completed'];
+    const isCompleted = b.status === 'Completed';
+    const isFailed = ['Rejected', 'Cancelled'].includes(b.status);
     const currentIdx = steps.indexOf(b.status === 'Extension Requested' ? 'Active' : b.status);
+
+    const getStepState = (idx) => {
+      if (isCompleted) return 'done';
+      if (b.status === 'Confirmed' && idx <= 2) return 'done';
+      if (idx < currentIdx) return 'done';
+      if (idx === currentIdx) return 'current';
+      return '';
+    };
 
     const otherId = is_borrower ? b.owner_id : b.borrower_id;
     const otherName = is_borrower ? b.owner_name : b.borrower_name;
@@ -233,13 +336,20 @@ async function initBookingDetails(user) {
       ${currentIdx >= 0 ? `
         <div class="card mb-4">
           <div class="step-tracker">
-            ${steps.map((st, idx) => `
-              <div class="step-item ${idx < currentIdx ? 'done' : (idx === currentIdx ? 'current' : '')}">
-                <div class="step-dot">${idx < currentIdx ? '✓' : idx + 1}</div>
-                <span>${st}</span>
-              </div>
-            `).join('')}
+            ${steps.map((st, idx) => {
+              const state = getStepState(idx);
+              return `
+                <div class="step-item ${state}">
+                  <div class="step-dot">${state === 'done' ? '✓' : idx + 1}</div>
+                  <span>${st}</span>
+                </div>
+              `;
+            }).join('')}
           </div>
+        </div>
+      ` : isFailed ? `
+        <div class="alert alert-error mb-4">
+          <div><strong>Booking ${escapeHtml(b.status)}:</strong> This booking is closed and will not proceed further.</div>
         </div>
       ` : ''}
 
@@ -259,7 +369,7 @@ async function initBookingDetails(user) {
               <div class="price-row total"><span>Total</span><span>${formatCurrency(b.total_amount)}</span></div>
             </div>
 
-            ${payment ? `<p class="text-small text-muted">Payment: <strong>${escapeHtml(payment.status)}</strong> · Ref: <code>${escapeHtml(payment.transaction_ref)}</code> (${escapeHtml(payment.payment_mode)})</p>` : ''}
+            ${payment ? `<p class="text-small text-muted">Payment: <span class="badge ${statusBadgeClass(payment.status)}">${escapeHtml(payment.status)}</span> · Ref: <code>${escapeHtml(payment.transaction_ref)}</code> (${escapeHtml(payment.payment_mode.toUpperCase())})${payment.paid_at ? ` · Paid ${formatDateTime(payment.paid_at)}` : ''}</p>` : ''}
           </div>
 
           <div class="card mb-4">
@@ -272,8 +382,20 @@ async function initBookingDetails(user) {
               </div>
             ` : ''}
 
-            ${is_borrower && b.status === 'Approved' ? `
-              <a href="checkout.html?booking_id=${b.id}" class="btn btn-accent">Proceed to Checkout &amp; Pay</a>
+            ${is_borrower && b.status === 'Approved' ? (
+              payment && payment.status === 'Verification Pending'
+                ? `<div class="alert alert-warning"><div><strong>UPI Payment Verification Pending:</strong> Reference <code>${escapeHtml(payment.transaction_ref)}</code> is awaiting owner/admin confirmation.</div></div>`
+                : `<a href="checkout.html?booking_id=${b.id}" class="btn btn-accent">${payment && payment.status === 'Failed' ? 'Retry UPI Payment' : 'Proceed to UPI Payment'}</a>`
+            ) : ''}
+
+            ${(is_owner || user.role === 'admin') && b.status === 'Approved' && payment && payment.status === 'Verification Pending' ? `
+              <div class="alert alert-info mb-3">
+                <div><strong>Verify UPI Payment Received:</strong> ${escapeHtml(b.borrower_name)} submitted UPI payment of <strong>${formatCurrency(payment.amount)}</strong> (Ref: <code>${escapeHtml(payment.transaction_ref)}</code>). Confirm only after checking your UPI app.</div>
+              </div>
+              <div class="flex-gap mb-3">
+                <button type="button" id="confirm-upi-ok-btn" class="btn btn-primary btn-sm" data-pid="${payment.id}">Confirm Payment Received</button>
+                <button type="button" id="confirm-upi-fail-btn" class="btn btn-danger btn-sm" data-pid="${payment.id}">Payment Not Received</button>
+              </div>
             ` : ''}
 
             ${['Requested', 'Approved', 'Confirmed'].includes(b.status) ? `
@@ -358,6 +480,23 @@ async function initBookingDetails(user) {
                 ` : ''}
               </div>
             ` : ''}
+
+            ${b.status === 'Completed' ? `
+              <div class="alert alert-success" style="margin-bottom:12px;">
+                <div><strong>Booking Completed:</strong> This rental has been returned and finalized. Thank you for using CampusShare!</div>
+              </div>
+              <div class="flex-gap">
+                <a href="explore.html" class="btn btn-primary btn-sm">Browse More Items</a>
+                <a href="my-bookings.html" class="btn btn-secondary btn-sm">Back to My Bookings</a>
+              </div>
+            ` : ''}
+
+            ${isFailed ? `
+              <div class="flex-gap">
+                <a href="explore.html" class="btn btn-primary btn-sm">Browse Other Items</a>
+                <a href="my-bookings.html" class="btn btn-secondary btn-sm">Back to My Bookings</a>
+              </div>
+            ` : ''}
           </div>
 
           ${signedPhotos.filter((p) => p.signedUrl).length > 0 ? `
@@ -415,6 +554,31 @@ async function initBookingDetails(user) {
       </div>
     `;
 
+    const verifyUpiHandler = async (btn, approved) => {
+      setButtonLoading(btn, true, approved ? 'Confirming...' : 'Updating...');
+      try {
+        const { data: vRes, error: vErr } = await supabase.rpc('confirm_upi_payment_received', {
+          p_payment_id: Number(btn.dataset.pid),
+          p_approved: approved,
+        });
+        if (vErr) throw vErr;
+        if (vRes.conflict) {
+          throw new Error(vRes.message);
+        }
+        showToast(vRes.message);
+        initBookingDetails(user);
+      } catch (err) {
+        showToast(err.message, 'error');
+        setButtonLoading(btn, false);
+      }
+    };
+
+    const upiOkBtn = document.getElementById('confirm-upi-ok-btn');
+    if (upiOkBtn) upiOkBtn.addEventListener('click', () => verifyUpiHandler(upiOkBtn, true));
+
+    const upiFailBtn = document.getElementById('confirm-upi-fail-btn');
+    if (upiFailBtn) upiFailBtn.addEventListener('click', () => verifyUpiHandler(upiFailBtn, false));
+
     mount.querySelectorAll('.owner-resp-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
         setButtonLoading(btn, true, 'Updating...');
@@ -437,6 +601,7 @@ async function initBookingDetails(user) {
     if (cancelBtn) {
       cancelBtn.addEventListener('click', async () => {
         const reason = prompt('Reason for cancelling (optional):') || 'Cancelled by user';
+        setButtonLoading(cancelBtn, true, 'Cancelling...');
         try {
           const { data: r, error: rErr } = await supabase.rpc('cancel_booking', {
             p_booking_id: Number(b.id),
@@ -445,13 +610,17 @@ async function initBookingDetails(user) {
           if (rErr) throw rErr;
           showToast(r.message);
           initBookingDetails(user);
-        } catch (err) { showToast(err.message, 'error'); }
+        } catch (err) {
+          showToast(err.message, 'error');
+          setButtonLoading(cancelBtn, false);
+        }
       });
     }
 
     const genPickupBtn = document.getElementById('gen-pickup-otp-btn');
     if (genPickupBtn) {
       genPickupBtn.addEventListener('click', async () => {
+        setButtonLoading(genPickupBtn, true, 'Generating...');
         try {
           const { error: oErr } = await supabase.rpc('generate_handover_otp', {
             p_booking_id: Number(b.id),
@@ -460,13 +629,17 @@ async function initBookingDetails(user) {
           if (oErr) throw oErr;
           showToast('Pickup OTP generated.');
           initBookingDetails(user);
-        } catch (err) { showToast(err.message, 'error'); }
+        } catch (err) {
+          showToast(err.message, 'error');
+          setButtonLoading(genPickupBtn, false);
+        }
       });
     }
 
     const genReturnBtn = document.getElementById('gen-return-otp-btn');
     if (genReturnBtn) {
       genReturnBtn.addEventListener('click', async () => {
+        setButtonLoading(genReturnBtn, true, 'Generating...');
         try {
           const { error: oErr } = await supabase.rpc('generate_handover_otp', {
             p_booking_id: Number(b.id),
@@ -475,7 +648,10 @@ async function initBookingDetails(user) {
           if (oErr) throw oErr;
           showToast('Return OTP generated.');
           initBookingDetails(user);
-        } catch (err) { showToast(err.message, 'error'); }
+        } catch (err) {
+          showToast(err.message, 'error');
+          setButtonLoading(genReturnBtn, false);
+        }
       });
     }
 
@@ -483,6 +659,8 @@ async function initBookingDetails(user) {
     if (pickupForm) {
       pickupForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        const btn = pickupForm.querySelector('button[type="submit"]');
+        setButtonLoading(btn, true, 'Confirming...');
         try {
           const file = pickupForm.condition_photo.files?.[0];
           const photoPath = file ? await uploadImageToBucket('condition-photos', user.auth_user_id, file) : null;
@@ -494,7 +672,10 @@ async function initBookingDetails(user) {
           if (pErr) throw pErr;
           showToast(r.message);
           initBookingDetails(user);
-        } catch (err) { showToast(err.message, 'error'); }
+        } catch (err) {
+          showToast(err.message, 'error');
+          setButtonLoading(btn, false);
+        }
       });
     }
 
@@ -502,6 +683,8 @@ async function initBookingDetails(user) {
     if (returnForm) {
       returnForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        const btn = returnForm.querySelector('button[type="submit"]');
+        setButtonLoading(btn, true, 'Completing...');
         try {
           const file = returnForm.condition_photo.files?.[0];
           const photoPath = file ? await uploadImageToBucket('condition-photos', user.auth_user_id, file) : null;
@@ -515,7 +698,10 @@ async function initBookingDetails(user) {
           if (retErr) throw retErr;
           showToast(r.message);
           initBookingDetails(user);
-        } catch (err) { showToast(err.message, 'error'); }
+        } catch (err) {
+          showToast(err.message, 'error');
+          setButtonLoading(btn, false);
+        }
       });
     }
 
@@ -523,6 +709,8 @@ async function initBookingDetails(user) {
     if (extendForm) {
       extendForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        const btn = extendForm.querySelector('button[type="submit"]');
+        setButtonLoading(btn, true, 'Submitting...');
         try {
           const { data: r, error: exErr } = await supabase.rpc('extend_booking', {
             p_booking_id: Number(b.id),
@@ -531,7 +719,10 @@ async function initBookingDetails(user) {
           if (exErr) throw exErr;
           showToast(r.message);
           initBookingDetails(user);
-        } catch (err) { showToast(err.message, 'error'); }
+        } catch (err) {
+          showToast(err.message, 'error');
+          setButtonLoading(btn, false);
+        }
       });
     }
 
@@ -539,6 +730,8 @@ async function initBookingDetails(user) {
     if (revForm) {
       revForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        const btn = revForm.querySelector('button[type="submit"]');
+        setButtonLoading(btn, true, 'Submitting...');
         try {
           const { data: r, error: revErr } = await supabase.rpc('submit_review', {
             p_booking_id: Number(b.id),
@@ -551,7 +744,10 @@ async function initBookingDetails(user) {
           if (revErr) throw revErr;
           showToast(r.message);
           initBookingDetails(user);
-        } catch (err) { showToast(err.message, 'error'); }
+        } catch (err) {
+          showToast(err.message, 'error');
+          setButtonLoading(btn, false);
+        }
       });
     }
 

@@ -48,15 +48,6 @@ async function initDashboard(user) {
     welcome.textContent = `Hi ${user.full_name.split(' ')[0]}, what do you need today?`;
   }
 
-  const searchForm = document.getElementById('dashboard-search-form');
-  if (searchForm) {
-    searchForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const q = document.getElementById('dashboard-search-input').value.trim();
-      window.location.href = `explore.html?q=${encodeURIComponent(q)}`;
-    });
-  }
-
   // Load categories
   const catMount = document.getElementById('dashboard-categories');
   try {
@@ -69,11 +60,9 @@ async function initDashboard(user) {
     catMount.innerHTML = '';
   }
 
-  // Load Featured, Recent, Popular
-  const featuredEl = document.getElementById('featured-grid');
+  // Load Recent & Popular
   const recentEl = document.getElementById('recent-grid');
   const popularEl = document.getElementById('popular-grid');
-  featuredEl.innerHTML = renderSkeletonGrid(4);
   recentEl.innerHTML = renderSkeletonGrid(4);
   popularEl.innerHTML = renderSkeletonGrid(4);
 
@@ -85,16 +74,7 @@ async function initDashboard(user) {
       item_images(id, image_path, is_primary)
     `;
 
-    const [featRes, recRes, popRes] = await Promise.all([
-      supabase
-        .from('items')
-        .select(selectCols)
-        .eq('status', 'Available')
-        .eq('is_featured', true)
-        .eq('users.is_blocked', false)
-        .eq('users.verification_status', 'Verified')
-        .order('created_at', { ascending: false })
-        .limit(8),
+    const [recRes, popRes] = await Promise.all([
       supabase
         .from('items')
         .select(selectCols)
@@ -114,7 +94,6 @@ async function initDashboard(user) {
         .limit(8),
     ]);
 
-    if (featRes.error) throw featRes.error;
     if (recRes.error) throw recRes.error;
     if (popRes.error) throw popRes.error;
 
@@ -129,18 +108,16 @@ async function initDashboard(user) {
       el.innerHTML = list.map(renderItemCard).join('');
     };
 
-    renderSection(featuredEl, filterValid(featRes.data), 'No featured items yet.');
     renderSection(recentEl, filterValid(recRes.data), 'No items listed yet. Be the first!');
     renderSection(popularEl, filterValid(popRes.data), 'No popular items yet.');
   } catch (err) {
-    featuredEl.innerHTML = `<div class="error-state" style="grid-column:1/-1;"><p>${escapeHtml(err.message)}</p><button class="btn btn-secondary btn-sm" onclick="location.reload()">Try again</button></div>`;
-    recentEl.innerHTML = '';
+    recentEl.innerHTML = `<div class="error-state" style="grid-column:1/-1;"><p>${escapeHtml(err.message)}</p><button class="btn btn-secondary btn-sm" onclick="location.reload()">Try again</button></div>`;
     popularEl.innerHTML = '';
   }
 
-  // Load Required Item Board preview
+  // Load Required Item Board preview (only shown when open requests exist)
+  const reqSection = document.getElementById('requests-preview-section');
   const reqMount = document.getElementById('requests-preview');
-  reqMount.innerHTML = renderSkeletonGrid(2);
   try {
     const { data: reqData, error: reqErr } = await supabase.rpc('list_required_requests', {
       p_q: '',
@@ -151,8 +128,10 @@ async function initDashboard(user) {
     if (reqErr) throw reqErr;
     const reqs = reqData?.requests || [];
     if (reqs.length === 0) {
-      reqMount.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><p>No open requests right now.</p><a href="required-items.html" class="btn btn-accent btn-sm">Post a Request</a></div>`;
+      if (reqSection) reqSection.classList.add('hidden');
+      reqMount.innerHTML = '';
     } else {
+      if (reqSection) reqSection.classList.remove('hidden');
       reqMount.innerHTML = reqs.map((r) => `
         <a href="request-details.html?id=${r.id}" class="card" style="text-decoration:none;color:inherit;">
           <div class="flex-between mb-2">
@@ -166,6 +145,7 @@ async function initDashboard(user) {
       `).join('');
     }
   } catch {
+    if (reqSection) reqSection.classList.add('hidden');
     reqMount.innerHTML = '';
   }
 }
@@ -301,6 +281,31 @@ async function initExplore() {
   await runSearch();
 }
 
+const CATEGORY_ICON_PATHS = {
+  'Academic Equipment': '<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>',
+  'Electronics and Technology': '<path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/>',
+  'Tools and Hardware': '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  'Daily-use Items': '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
+  'Other': '<path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.5" cy="17.5" r="3.5"/>',
+  'Books & Reference': '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+  'Drawing Tools & Calculators': '<rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="16" x2="16" y1="14" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/>',
+  'Microcontrollers & Kits': '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
+  'Cameras & Projectors': '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+  'Lab & Measuring Tools': '<path d="M6 18h8"/><path d="M3 22h18"/><path d="M14 22a7 7 0 1 0 0-14h-1"/><path d="M9 14h2"/><path d="M9 12a2 2 0 0 1-2-2V6h6v4a2 2 0 0 1-2 2Z"/><path d="M12 6V3a1 1 0 0 0-1-1H9a1 1 0 0 0-1 1v3"/>',
+  'Hostel Essentials': '<path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/>',
+};
+
+function renderCategoryIcon(name) {
+  const inner = CATEGORY_ICON_PATHS[name] || CATEGORY_ICON_PATHS.Other;
+  return `
+    <span class="category-icon-wrap" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+        ${inner}
+      </svg>
+    </span>
+  `;
+}
+
 async function initCategoriesPage() {
   const grid = document.getElementById('categories-grid');
   grid.innerHTML = renderSkeletonGrid(4);
@@ -309,9 +314,10 @@ async function initCategoriesPage() {
     if (error) throw error;
     const cats = data?.categories || [];
     grid.innerHTML = cats.map((c) => `
-      <a href="explore.html?category_id=${c.id}" class="card" style="text-decoration:none;color:inherit;">
-        <h3>${escapeHtml(c.name)}</h3>
-        <p class="text-small text-muted mt-2">${c.item_count || 0} available items</p>
+      <a href="explore.html?category_id=${c.id}" class="category-card">
+        ${renderCategoryIcon(c.name)}
+        <h3 class="category-card-title">${escapeHtml(c.name)}</h3>
+        <p class="category-card-count">${c.item_count || 0} available items</p>
       </a>
     `).join('');
   } catch (err) {
@@ -406,7 +412,6 @@ async function initItemDetails(user) {
 
           ${is_owner ? `
             <div class="alert alert-info mt-4">This is your own listing. Manage it from <a href="my-listings.html">My Listings</a>.</div>
-            <button type="button" id="edit-item-details-btn" class="btn btn-primary btn-full">Edit Price &amp; Details</button>
           ` : `
             <form id="booking-request-form" class="mt-4">
               <div class="form-group">
@@ -499,13 +504,6 @@ async function initItemDetails(user) {
       });
     }
 
-    const editDetailsBtn = document.getElementById('edit-item-details-btn');
-    if (editDetailsBtn) {
-      editDetailsBtn.addEventListener('click', () => {
-        openEditItemModal(item, user, () => initItemDetails(user));
-      });
-    }
-
     const reportBtn = document.getElementById('report-item-btn');
     if (reportBtn) {
       reportBtn.addEventListener('click', async () => {
@@ -561,6 +559,12 @@ async function initListItemForm(user) {
   });
 
   const form = document.getElementById('list-item-form');
+  if (!user.upi_id) {
+    const alertEl = document.getElementById('list-item-alert');
+    if (alertEl) {
+      alertEl.innerHTML = '<div class="alert alert-warning"><div><strong>UPI ID Required:</strong> Please add your UPI ID in <a href="profile.html#edit-profile-form">My Profile</a> before listing items so renters can pay you via UPI.</div></div>';
+    }
+  }
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = document.getElementById('list-item-submit');
@@ -570,6 +574,10 @@ async function initListItemForm(user) {
 
     if (user.role !== 'admin' && user.verification_status !== 'Verified') {
       alertBox.innerHTML = '<div class="alert alert-error">Only verified students can create listings. Please wait for admin verification.</div>';
+      return;
+    }
+    if (!user.upi_id) {
+      alertBox.innerHTML = '<div class="alert alert-error">Please add your UPI ID in <a href="profile.html#edit-profile-form">Profile Settings</a> before listing an item.</div>';
       return;
     }
 
@@ -655,123 +663,6 @@ async function initListItemForm(user) {
   });
 }
 
-/**
- * Opens a modal for the item owner to edit listing details and pricing.
- */
-function openEditItemModal(item, user, onSaved) {
-  const existingModal = document.getElementById('edit-listing-modal');
-  if (existingModal) existingModal.remove();
-
-  const modal = document.createElement('div');
-  modal.id = 'edit-listing-modal';
-  modal.className = 'modal-backdrop';
-  modal.innerHTML = `
-    <div class="modal-card">
-      <div class="flex-between mb-3">
-        <h2>Edit Listing &amp; Price</h2>
-        <button type="button" id="close-edit-modal" class="btn btn-secondary btn-sm">Close</button>
-      </div>
-      <form id="edit-listing-form">
-        <div class="form-group">
-          <label class="form-label" for="edit_name">Item Name</label>
-          <input class="input" type="text" id="edit_name" name="name" value="${escapeHtml(item.name)}" required>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="edit_desc">Description</label>
-          <textarea class="textarea" id="edit_desc" name="description" required>${escapeHtml(item.description || '')}</textarea>
-        </div>
-        <div class="form-row form-row-2">
-          <div class="form-group">
-            <label class="form-label" for="edit_cond">Condition</label>
-            <select class="select" id="edit_cond" name="item_condition">
-              ${['New', 'Like New', 'Good', 'Fair'].map((c) => `<option value="${c}" ${item.item_condition === c ? 'selected' : ''}>${c}</option>`).join('')}
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="edit_loc">Pickup Location</label>
-            <input class="input" type="text" id="edit_loc" name="pickup_location" value="${escapeHtml(item.pickup_location || '')}" required>
-          </div>
-        </div>
-        <div class="form-row form-row-3">
-          <div class="form-group">
-            <label class="form-label" for="edit_hr">Price / Hour (₹)</label>
-            <input class="input" type="number" step="0.01" min="0" id="edit_hr" name="price_per_hour" value="${item.price_per_hour != null ? item.price_per_hour : ''}">
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="edit_day">Price / Day (₹)</label>
-            <input class="input" type="number" step="0.01" min="0" id="edit_day" name="price_per_day" value="${item.price_per_day}" required>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="edit_dep">Deposit (₹)</label>
-            <input class="input" type="number" step="0.01" min="0" id="edit_dep" name="deposit_amount" value="${item.deposit_amount}" required>
-          </div>
-        </div>
-        <div class="flex-gap">
-          <button type="submit" id="save-edit-listing-btn" class="btn btn-primary">Save Changes</button>
-          <button type="button" id="cancel-edit-modal" class="btn btn-secondary">Cancel</button>
-        </div>
-      </form>
-    </div>
-  `;
-  document.body.appendChild(modal);
-
-  const closeModal = () => modal.remove();
-  modal.querySelector('#close-edit-modal').addEventListener('click', closeModal);
-  modal.querySelector('#cancel-edit-modal').addEventListener('click', closeModal);
-  modal.addEventListener('click', (e) => {
-    if (e.target === modal) closeModal();
-  });
-
-  const editForm = modal.querySelector('#edit-listing-form');
-  editForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const saveBtn = modal.querySelector('#save-edit-listing-btn');
-    const name = editForm.name.value.trim();
-    const description = editForm.description.value.trim();
-    const pickup_location = editForm.pickup_location.value.trim();
-    const price_per_hour = editForm.price_per_hour.value;
-    const price_per_day = Number(editForm.price_per_day.value);
-    const deposit_amount = Number(editForm.deposit_amount.value);
-
-    if (
-      name.length < 3 ||
-      description.length < 10 ||
-      pickup_location.length < 3 ||
-      (price_per_hour !== '' && Number(price_per_hour) < 0) ||
-      price_per_day < 0 ||
-      deposit_amount < 0
-    ) {
-      showToast('Please enter valid listing details and prices.', 'error');
-      return;
-    }
-
-    setButtonLoading(saveBtn, true, 'Saving...');
-    try {
-      const { error } = await supabase
-        .from('items')
-        .update({
-          name,
-          description,
-          item_condition: editForm.item_condition.value,
-          pickup_location,
-          price_per_hour: price_per_hour !== '' ? Number(Number(price_per_hour).toFixed(2)) : null,
-          price_per_day: Number(price_per_day.toFixed(2)),
-          deposit_amount: Number(deposit_amount.toFixed(2)),
-        })
-        .eq('id', Number(item.id))
-        .eq('owner_id', user.id);
-      if (error) throw error;
-      showToast('Listing updated.');
-      closeModal();
-      if (onSaved) onSaved();
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setButtonLoading(saveBtn, false);
-    }
-  });
-}
-
 async function initMyListings(user) {
   const statsEl = document.getElementById('owner-stats');
   const gridEl = document.getElementById('my-listings-grid');
@@ -827,7 +718,112 @@ async function initMyListings(user) {
     gridEl.querySelectorAll('.edit-item-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const item = items.find((x) => Number(x.id) === Number(btn.dataset.id));
-        if (item) openEditItemModal(item, user, () => initMyListings(user));
+        if (!item) return;
+
+        const existingModal = document.getElementById('edit-listing-modal');
+        if (existingModal) existingModal.remove();
+
+        const modal = document.createElement('div');
+        modal.id = 'edit-listing-modal';
+        modal.className = 'modal-backdrop';
+        modal.innerHTML = `
+          <div class="modal-card">
+            <div class="flex-between mb-3">
+              <h2>Edit Listing</h2>
+              <button type="button" id="close-edit-modal" class="btn btn-secondary btn-sm">Close</button>
+            </div>
+            <form id="edit-listing-form">
+              <div class="form-group">
+                <label class="form-label" for="edit_name">Item Name</label>
+                <input class="input" type="text" id="edit_name" name="name" value="${escapeHtml(item.name)}" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="edit_desc">Description</label>
+                <textarea class="textarea" id="edit_desc" name="description" required>${escapeHtml(item.description || '')}</textarea>
+              </div>
+              <div class="form-row form-row-2">
+                <div class="form-group">
+                  <label class="form-label" for="edit_cond">Condition</label>
+                  <select class="select" id="edit_cond" name="item_condition">
+                    ${['New', 'Like New', 'Good', 'Fair'].map((c) => `<option value="${c}" ${item.item_condition === c ? 'selected' : ''}>${c}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="edit_loc">Pickup Location</label>
+                  <input class="input" type="text" id="edit_loc" name="pickup_location" value="${escapeHtml(item.pickup_location || '')}" required>
+                </div>
+              </div>
+              <div class="form-row form-row-3">
+                <div class="form-group">
+                  <label class="form-label" for="edit_hr">Price / Hour (₹)</label>
+                  <input class="input" type="number" step="0.01" min="0" id="edit_hr" name="price_per_hour" value="${item.price_per_hour != null ? item.price_per_hour : ''}">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="edit_day">Price / Day (₹)</label>
+                  <input class="input" type="number" step="0.01" min="0" id="edit_day" name="price_per_day" value="${item.price_per_day}" required>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="edit_dep">Deposit (₹)</label>
+                  <input class="input" type="number" step="0.01" min="0" id="edit_dep" name="deposit_amount" value="${item.deposit_amount}" required>
+                </div>
+              </div>
+              <div class="flex-gap">
+                <button type="submit" id="save-edit-listing-btn" class="btn btn-primary">Save Changes</button>
+                <button type="button" id="cancel-edit-modal" class="btn btn-secondary">Cancel</button>
+              </div>
+            </form>
+          </div>
+        `;
+        document.body.appendChild(modal);
+
+        const closeModal = () => modal.remove();
+        modal.querySelector('#close-edit-modal').addEventListener('click', closeModal);
+        modal.querySelector('#cancel-edit-modal').addEventListener('click', closeModal);
+        modal.addEventListener('click', (e) => {
+          if (e.target === modal) closeModal();
+        });
+
+        const editForm = modal.querySelector('#edit-listing-form');
+        editForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const saveBtn = modal.querySelector('#save-edit-listing-btn');
+          const name = editForm.name.value.trim();
+          const description = editForm.description.value.trim();
+          const pickup_location = editForm.pickup_location.value.trim();
+          const price_per_hour = editForm.price_per_hour.value;
+          const price_per_day = Number(editForm.price_per_day.value);
+          const deposit_amount = Number(editForm.deposit_amount.value);
+
+          if (name.length < 3 || description.length < 10 || pickup_location.length < 3 || price_per_day < 0 || deposit_amount < 0) {
+            showToast('Please enter valid listing details.', 'error');
+            return;
+          }
+
+          setButtonLoading(saveBtn, true, 'Saving...');
+          try {
+            const { error } = await supabase
+              .from('items')
+              .update({
+                name,
+                description,
+                item_condition: editForm.item_condition.value,
+                pickup_location,
+                price_per_hour: price_per_hour !== '' ? Number(Number(price_per_hour).toFixed(2)) : null,
+                price_per_day: Number(price_per_day.toFixed(2)),
+                deposit_amount: Number(deposit_amount.toFixed(2)),
+              })
+              .eq('id', Number(item.id))
+              .eq('owner_id', user.id);
+            if (error) throw error;
+            showToast('Listing updated.');
+            closeModal();
+            initMyListings(user);
+          } catch (err) {
+            showToast(err.message, 'error');
+          } finally {
+            setButtonLoading(saveBtn, false);
+          }
+        });
       });
     });
 

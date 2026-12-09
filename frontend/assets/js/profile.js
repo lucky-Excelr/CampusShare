@@ -81,6 +81,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <input class="input" type="number" id="prof_sem" name="semester" min="1" max="10" value="${p.semester}" required>
                       </div>
                     </div>
+                    <div class="form-group">
+                      <label class="form-label" for="prof_upi">UPI ID (Required to receive rental payments)</label>
+                      <input class="input" type="text" id="prof_upi" name="upi_id" value="${escapeHtml(p.upi_id || '')}" placeholder="e.g. student@okaxis or username@ybl">
+                    </div>
                     <button type="submit" id="save-profile-btn" class="btn btn-primary">Save Changes</button>
                   </form>
                 </div>
@@ -155,6 +159,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           const mobile = form.mobile.value.trim();
           const department = form.department.value.trim();
           const semester = Number(form.semester.value);
+          const upi_id = form.upi_id ? form.upi_id.value.trim().toLowerCase() : '';
 
           if (full_name.length < 2) {
             showToast('Please enter your full name.', 'error');
@@ -168,12 +173,16 @@ document.addEventListener('DOMContentLoaded', async () => {
             showToast('Please enter valid department and semester.', 'error');
             return;
           }
+          if (upi_id && !/^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,32}$/.test(upi_id)) {
+            showToast('Please enter a valid UPI ID (e.g. student@okaxis).', 'error');
+            return;
+          }
 
           setButtonLoading(btn, true, 'Saving...');
           try {
             const { error: uErr } = await supabase
               .from('users')
-              .update({ full_name, mobile, department, semester })
+              .update({ full_name, mobile, department, semester, upi_id: upi_id || null })
               .eq('id', user.id);
             if (uErr) throw uErr;
             showToast('Profile updated successfully.');

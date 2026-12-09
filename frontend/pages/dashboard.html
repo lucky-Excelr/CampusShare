@@ -15,26 +15,18 @@
   <main class="container">
     <div id="verification-banner"></div>
 
-    <!-- Welcome & Search -->
+    <!-- Welcome -->
     <section class="section">
-      <div class="flex-between mb-3">
+      <div class="flex-between">
         <div>
           <h1 id="welcome-heading">Welcome to CampusShare</h1>
-          <p class="text-secondary">Rent Arduino kits, calculators, books &amp; tools from verified students on campus.</p>
+          <p class="text-secondary" style="margin-bottom:0;">Rent Arduino kits, calculators, books &amp; tools from verified students on campus.</p>
         </div>
         <div class="flex-gap">
           <a href="my-listings.html" class="btn btn-secondary">My Listings</a>
           <a href="list-item.html" class="btn btn-accent">+ List Your Item</a>
         </div>
       </div>
-
-      <form id="dashboard-search-form" class="search-bar" role="search">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-        </svg>
-        <input type="search" id="dashboard-search-input" aria-label="Search campus items" placeholder="Search Arduino, calculator, drill...">
-        <button type="submit" class="btn btn-primary btn-sm">Search</button>
-      </form>
     </section>
 
     <!-- Zepto-style Category Chips -->
@@ -44,15 +36,6 @@
         <a href="categories.html" class="section-link">All Categories</a>
       </div>
       <div id="dashboard-categories" class="category-strip"></div>
-    </section>
-
-    <!-- Featured Items -->
-    <section class="section">
-      <div class="section-header">
-        <h2>Featured Items</h2>
-        <a href="explore.html" class="section-link">Explore all</a>
-      </div>
-      <div id="featured-grid" class="items-grid"></div>
     </section>
 
     <!-- Recently Added -->
@@ -74,7 +57,7 @@
     </section>
 
     <!-- Required Item Board Preview -->
-    <section class="section">
+    <section id="requests-preview-section" class="section hidden">
       <div class="section-header">
         <div>
           <h2>Required Item Board</h2>
