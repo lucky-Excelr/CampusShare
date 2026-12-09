@@ -43,7 +43,7 @@ async function initMyBookings(user) {
           items(name, pickup_location),
           borrower:users!bookings_borrower_id_fkey(full_name),
           owner:users!bookings_owner_id_fkey(full_name),
-          payments(amount, status, transaction_ref, payment_mode, paid_at, created_at)
+          payments(amount, rent_component, deposit_component, status, transaction_ref, payment_mode, refund_status, refund_amount, deduction_amount, refund_ref, paid_at, created_at)
         `)
         .order('created_at', { ascending: false });
 
@@ -58,7 +58,7 @@ async function initMyBookings(user) {
       if (activeTab === 'upcoming') {
         query = query.in('status', ['Requested', 'Approved', 'Confirmed']);
       } else if (activeTab === 'active') {
-        query = query.in('status', ['Active', 'Extension Requested']);
+        query = query.in('status', ['Active', 'Extension Requested', 'Return Requested']);
       } else if (activeTab === 'completed') {
         query = query.eq('status', 'Completed');
       } else if (activeTab === 'cancelled') {
@@ -80,23 +80,52 @@ async function initMyBookings(user) {
         const ownerName = b.owner?.full_name || 'Owner';
         const payList = Array.isArray(b.payments) ? b.payments : [];
         const latestPay = payList.length > 0 ? payList[payList.length - 1] : null;
+        const canRequestReturn = !isOwner && ['Active', 'Extension Requested'].includes(b.status);
         return `
-          <a href="booking-details.html?id=${b.id}" class="card" style="text-decoration:none;color:inherit;display:flex;flex-direction:column;gap:8px;">
+          <div class="card" style="display:flex;flex-direction:column;gap:8px;">
             <div class="flex-between">
               <span class="badge ${statusBadgeClass(b.status)}">${escapeHtml(b.status)}</span>
               <span class="badge badge-neutral">${isOwner ? 'You are Owner' : 'You are Borrower'}</span>
             </div>
-            <h3>${escapeHtml(itemName)}</h3>
+            <h3><a href="booking-details.html?id=${b.id}" style="color:inherit;">${escapeHtml(itemName)}</a></h3>
             <p class="text-small text-muted">${formatDateTime(b.start_time)} → ${formatDateTime(b.end_time)}</p>
             <div class="text-small text-secondary">${isOwner ? `Borrower: ${escapeHtml(borrowerName)}` : `Owner: ${escapeHtml(ownerName)}`}</div>
+            <div class="text-small text-muted">Rent: ${formatCurrency(b.rent_amount)} · Deposit: ${formatCurrency(b.deposit_amount)}</div>
             <div class="flex-between">
-              <div class="text-price">Total: ${formatCurrency(b.total_amount)}</div>
-              ${latestPay ? `<span class="badge ${statusBadgeClass(latestPay.status)}">Pay: ${escapeHtml(latestPay.status)}</span>` : ''}
+              <div class="text-price">Total Paid: ${formatCurrency(b.total_amount)}</div>
+              ${latestPay ? `<span class="badge ${statusBadgeClass(latestPay.status)}">${escapeHtml(latestPay.status)}</span>` : ''}
             </div>
-            ${latestPay ? `<div class="text-small text-muted">Ref: <code>${escapeHtml(latestPay.transaction_ref)}</code> · ${formatDateTime(latestPay.paid_at || latestPay.created_at)}</div>` : ''}
-          </a>
+            ${latestPay?.refund_status ? `
+              <div class="flex-between">
+                <span class="text-small text-secondary">Refund: ${formatCurrency(latestPay.refund_amount)}${Number(latestPay.deduction_amount) > 0 ? ` (Deducted ${formatCurrency(latestPay.deduction_amount)})` : ''}</span>
+                <span class="badge ${statusBadgeClass(latestPay.refund_status)}">${escapeHtml(latestPay.refund_status)}</span>
+              </div>
+            ` : ''}
+            ${latestPay ? `<div class="text-small text-muted">Txn: <code>${escapeHtml(latestPay.transaction_ref)}</code>${latestPay.refund_ref ? ` · Refund Ref: <code>${escapeHtml(latestPay.refund_ref)}</code>` : ''}</div>` : ''}
+            <div class="flex-gap mt-2">
+              <a href="booking-details.html?id=${b.id}" class="btn btn-secondary btn-sm">View Details</a>
+              ${canRequestReturn ? `<button type="button" class="btn btn-accent btn-sm req-return-card-btn" data-id="${b.id}">Return Item</button>` : ''}
+            </div>
+          </div>
         `;
       }).join('');
+
+      listEl.querySelectorAll('.req-return-card-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          setButtonLoading(btn, true, 'Requesting...');
+          try {
+            const { data: r, error: rErr } = await supabase.rpc('request_item_return', {
+              p_booking_id: Number(btn.dataset.id),
+            });
+            if (rErr) throw rErr;
+            showToast(r.message);
+            window.location.href = `booking-details.html?id=${btn.dataset.id}`;
+          } catch (err) {
+            showToast(err.message, 'error');
+            setButtonLoading(btn, false);
+          }
+        });
+      });
     } catch (err) {
       listEl.innerHTML = `<div class="error-state" style="grid-column:1/-1;"><p>${escapeHtml(err.message)}</p></div>`;
     }
@@ -307,7 +336,7 @@ async function initBookingDetails(user) {
     const steps = ['Requested', 'Approved', 'Confirmed', 'Active', 'Completed'];
     const isCompleted = b.status === 'Completed';
     const isFailed = ['Rejected', 'Cancelled'].includes(b.status);
-    const currentIdx = steps.indexOf(b.status === 'Extension Requested' ? 'Active' : b.status);
+    const currentIdx = steps.indexOf(['Extension Requested', 'Return Requested'].includes(b.status) ? 'Active' : b.status);
 
     const getStepState = (idx) => {
       if (isCompleted) return 'done';
@@ -426,10 +455,13 @@ async function initBookingDetails(user) {
               </div>
             ` : ''}
 
-            ${['Active', 'Extension Requested'].includes(b.status) ? `
+            ${['Active', 'Extension Requested', 'Return Requested'].includes(b.status) && !(handover && handover.return_owner_confirmed) ? `
               <div class="mt-3">
                 <h3>Campus Return Handover (OTP)</h3>
                 ${is_borrower ? `
+                  ${b.status !== 'Return Requested' ? `
+                    <button type="button" id="request-return-btn" class="btn btn-accent btn-sm mb-3">Return Item</button>
+                  ` : '<div class="alert alert-info mb-3">Return requested. Share the Return OTP below with the owner when handing back the item.</div>'}
                   <p class="text-small mt-2">Generate a return OTP and share it with the owner when returning the item.</p>
                   ${handover && handover.return_otp ? `<div class="otp-box mb-3">${escapeHtml(handover.return_otp)}</div>` : ''}
                   <button type="button" id="gen-return-otp-btn" class="btn btn-primary btn-sm">Generate Return OTP</button>
@@ -442,7 +474,7 @@ async function initBookingDetails(user) {
                       </div>
                       <button type="submit" class="btn btn-secondary btn-sm">Request Extension</button>
                     </form>
-                  ` : '<div class="alert alert-warning mt-3">Extension request pending owner approval.</div>'}
+                  ` : b.status === 'Extension Requested' ? '<div class="alert alert-warning mt-3">Extension request pending owner approval.</div>' : ''}
                 ` : ''}
 
                 ${is_owner ? `
@@ -463,20 +495,108 @@ async function initBookingDetails(user) {
                     <div class="form-group">
                       <label class="form-label" for="condition_ok">Item Condition on Return</label>
                       <select class="select" id="condition_ok" name="condition_ok">
-                        <option value="1">Good Condition (Release Deposit Refund)</option>
-                        <option value="0">Damaged / Dispute (Hold Deposit)</option>
+                        <option value="1">Good Condition (Full Deposit Refund)</option>
+                        <option value="0">Damaged / Missing Parts (Partial Refund)</option>
                       </select>
                     </div>
                     <div class="form-group">
-                      <label class="form-label" for="return_notes">Return Notes</label>
+                      <label class="form-label" for="return_notes">Return Inspection Notes</label>
                       <input class="input" type="text" id="return_notes" name="return_notes" placeholder="Optional condition notes">
                     </div>
                     <div class="form-group">
                       <label class="form-label" for="return_photo">Return Condition Photo (optional)</label>
                       <input class="input" type="file" id="return_photo" name="condition_photo" accept="image/jpeg,image/png,image/webp">
                     </div>
-                    <button type="submit" class="btn btn-accent">Confirm Return &amp; Complete</button>
+                    <button type="submit" class="btn btn-accent">Verify Return OTP &amp; Inspect</button>
                   </form>
+                ` : ''}
+              </div>
+            ` : ''}
+
+            ${b.status === 'Return Requested' && handover && handover.return_owner_confirmed && payment && Number(payment.deposit_component) > 0 ? `
+              <div class="mt-3">
+                <div class="flex-between mb-2">
+                  <h3 style="margin:0;">Security Deposit Refund</h3>
+                  ${payment.refund_status ? `<span class="badge ${statusBadgeClass(payment.refund_status)}">${escapeHtml(payment.refund_status)}</span>` : ''}
+                </div>
+                <p class="text-small text-muted">Deposit Paid: <strong>${formatCurrency(payment.deposit_component)}</strong> · Refundable: <strong>${formatCurrency(payment.refund_amount)}</strong>${Number(payment.deduction_amount) > 0 ? ` · Deduction: <strong>${formatCurrency(payment.deduction_amount)}</strong>` : ''}</p>
+                ${payment.deduction_reason ? `<p class="text-small text-secondary">Deduction Reason: ${escapeHtml(payment.deduction_reason)}</p>` : ''}
+
+                ${is_owner && (payment.refund_status === 'Refund Pending' || !payment.refund_status) && !(Number(payment.deduction_amount) > 0 && payment.deduction_accepted === null) ? `
+                  <div class="flex-gap mb-3">
+                    <button type="button" id="full-refund-btn" class="btn btn-primary btn-sm" data-pid="${payment.id}">Full Refund (${formatCurrency(payment.deposit_component)})</button>
+                  </div>
+                  <form id="partial-refund-form" class="card" style="background:var(--bg);" enctype="multipart/form-data">
+                    <h4 class="mb-2">Or Propose Partial Refund (Damage / Missing Parts)</h4>
+                    <div class="form-row form-row-2">
+                      <div class="form-group">
+                        <label class="form-label" for="deduct_amt">Deduction Amount (₹)</label>
+                        <input class="input" type="number" step="0.01" min="1" max="${payment.deposit_component}" id="deduct_amt" name="deduction_amount" required>
+                      </div>
+                      <div class="form-group">
+                        <label class="form-label" for="deduct_photo">Evidence Photo (required)</label>
+                        <input class="input" type="file" id="deduct_photo" name="evidence_photo" accept="image/jpeg,image/png,image/webp">
+                      </div>
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="deduct_reason">Reason for Deduction</label>
+                      <input class="input" type="text" id="deduct_reason" name="deduction_reason" placeholder="Describe damage or missing component" required>
+                    </div>
+                    <button type="submit" class="btn btn-secondary btn-sm">Propose Partial Deduction</button>
+                  </form>
+                ` : ''}
+
+                ${is_owner && Number(payment.deduction_amount) > 0 && payment.deduction_accepted === null ? `
+                  <div class="alert alert-warning"><div>Waiting for renter to accept or dispute the proposed deduction of ${formatCurrency(payment.deduction_amount)}.</div></div>
+                ` : ''}
+
+                ${is_borrower && Number(payment.deduction_amount) > 0 && payment.deduction_accepted === null ? `
+                  <div class="alert alert-warning mb-3">
+                    <div><strong>Partial Deduction Proposed:</strong> Owner proposed deducting <strong>${formatCurrency(payment.deduction_amount)}</strong> (${escapeHtml(payment.deduction_reason || '')}). Remaining refund: <strong>${formatCurrency(payment.refund_amount)}</strong>.</div>
+                  </div>
+                  <div class="flex-gap mb-3">
+                    <button type="button" id="accept-deduct-btn" class="btn btn-primary btn-sm" data-pid="${payment.id}">Accept Deduction</button>
+                    <button type="button" id="dispute-deduct-btn" class="btn btn-danger btn-sm" data-pid="${payment.id}">Dispute Deduction</button>
+                  </div>
+                ` : ''}
+
+                ${is_owner && payment.refund_status === 'Refund Initiated' ? `
+                  <div class="card" style="background:var(--bg);">
+                    <p class="mb-2">Send <strong>${formatCurrency(payment.refund_amount)}</strong> to renter's UPI ID:</p>
+                    <div class="flex-gap mb-3">
+                      <code>${escapeHtml(b.borrower_upi_id || 'Renter has not added UPI ID yet')}</code>
+                      ${b.borrower_upi_id ? `<button type="button" id="copy-renter-upi-btn" class="btn btn-secondary btn-sm" data-upi="${escapeHtml(b.borrower_upi_id)}">Copy UPI ID</button>` : ''}
+                      <button type="button" id="refund-help-btn" class="btn btn-secondary btn-sm">Refund Instructions</button>
+                    </div>
+                    <form id="submit-refund-ref-form">
+                      <div class="form-group">
+                        <label class="form-label" for="refund_tx_ref">UPI Refund Transaction Reference</label>
+                        <input class="input" type="text" id="refund_tx_ref" name="refund_ref" placeholder="Enter UPI Ref / UTR number" required>
+                      </div>
+                      <button type="submit" class="btn btn-accent btn-sm">Submit Refund Reference</button>
+                    </form>
+                  </div>
+                ` : ''}
+
+                ${payment.refund_status === 'Refund Verification Pending' ? `
+                  <div class="alert alert-info mb-3">
+                    <div>Owner submitted refund transfer of <strong>${formatCurrency(payment.refund_amount)}</strong> (Ref: <code>${escapeHtml(payment.refund_ref || '')}</code>).</div>
+                  </div>
+                  ${is_borrower ? `
+                    <div class="flex-gap">
+                      <button type="button" id="confirm-refund-ok-btn" class="btn btn-primary btn-sm" data-pid="${payment.id}">Confirm Refund Received</button>
+                      <button type="button" id="confirm-refund-no-btn" class="btn btn-danger btn-sm" data-pid="${payment.id}">Not Received (Dispute)</button>
+                    </div>
+                  ` : '<p class="text-small text-muted">Waiting for renter to confirm receipt in their UPI app.</p>'}
+                ` : ''}
+
+                ${payment.refund_status === 'Refund Disputed' ? `
+                  <div class="alert alert-error">
+                    <div><strong>Refund Disputed:</strong> An administrator can review this disputed deposit transaction.</div>
+                  </div>
+                  ${user.role === 'admin' ? `
+                    <button type="button" id="admin-resolve-refund-btn" class="btn btn-primary btn-sm" data-pid="${payment.id}">Admin: Mark Refund Completed</button>
+                  ` : ''}
                 ` : ''}
               </div>
             ` : ''}
@@ -553,6 +673,147 @@ async function initBookingDetails(user) {
         </aside>
       </div>
     `;
+
+    const reqReturnBtn = document.getElementById('request-return-btn');
+    if (reqReturnBtn) {
+      reqReturnBtn.addEventListener('click', async () => {
+        setButtonLoading(reqReturnBtn, true, 'Requesting...');
+        try {
+          const { data: r, error: rErr } = await supabase.rpc('request_item_return', {
+            p_booking_id: Number(b.id),
+          });
+          if (rErr) throw rErr;
+          showToast(r.message);
+          initBookingDetails(user);
+        } catch (err) {
+          showToast(err.message, 'error');
+          setButtonLoading(reqReturnBtn, false);
+        }
+      });
+    }
+
+    const fullRefundBtn = document.getElementById('full-refund-btn');
+    if (fullRefundBtn) {
+      fullRefundBtn.addEventListener('click', async () => {
+        setButtonLoading(fullRefundBtn, true, 'Updating...');
+        try {
+          const { data: r, error: rErr } = await supabase.rpc('propose_deposit_refund', {
+            p_payment_id: Number(fullRefundBtn.dataset.pid),
+            p_refund_type: 'full',
+          });
+          if (rErr) throw rErr;
+          showToast(r.message);
+          initBookingDetails(user);
+        } catch (err) {
+          showToast(err.message, 'error');
+          setButtonLoading(fullRefundBtn, false);
+        }
+      });
+    }
+
+    const partialForm = document.getElementById('partial-refund-form');
+    if (partialForm) {
+      partialForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = partialForm.querySelector('button[type="submit"]');
+        setButtonLoading(btn, true, 'Submitting...');
+        try {
+          const file = partialForm.evidence_photo.files?.[0];
+          const photoPath = file ? await uploadImageToBucket('condition-photos', user.auth_user_id, file) : null;
+          const { data: r, error: rErr } = await supabase.rpc('propose_deposit_refund', {
+            p_payment_id: Number(payment.id),
+            p_refund_type: 'partial',
+            p_deduction_amount: Number(partialForm.deduction_amount.value),
+            p_deduction_reason: partialForm.deduction_reason.value.trim(),
+            p_evidence_photo_path: photoPath,
+          });
+          if (rErr) throw rErr;
+          showToast(r.message);
+          initBookingDetails(user);
+        } catch (err) {
+          showToast(err.message, 'error');
+          setButtonLoading(btn, false);
+        }
+      });
+    }
+
+    const respondDeduct = async (btn, accept) => {
+      setButtonLoading(btn, true, 'Updating...');
+      try {
+        const { data: r, error: rErr } = await supabase.rpc('respond_to_deduction', {
+          p_payment_id: Number(btn.dataset.pid),
+          p_accept: accept,
+        });
+        if (rErr) throw rErr;
+        showToast(r.message);
+        initBookingDetails(user);
+      } catch (err) {
+        showToast(err.message, 'error');
+        setButtonLoading(btn, false);
+      }
+    };
+    const acceptDeductBtn = document.getElementById('accept-deduct-btn');
+    if (acceptDeductBtn) acceptDeductBtn.addEventListener('click', () => respondDeduct(acceptDeductBtn, true));
+    const disputeDeductBtn = document.getElementById('dispute-deduct-btn');
+    if (disputeDeductBtn) disputeDeductBtn.addEventListener('click', () => respondDeduct(disputeDeductBtn, false));
+
+    const copyUpiBtn = document.getElementById('copy-renter-upi-btn');
+    if (copyUpiBtn) {
+      copyUpiBtn.addEventListener('click', async () => {
+        await navigator.clipboard.writeText(copyUpiBtn.dataset.upi);
+        showToast('Renter UPI ID copied!');
+      });
+    }
+
+    const refundHelpBtn = document.getElementById('refund-help-btn');
+    if (refundHelpBtn) {
+      refundHelpBtn.addEventListener('click', () => {
+        alert('1. Open your UPI app (GPay/PhonePe/Paytm).\n2. Send the exact refundable deposit to the renter\'s UPI ID.\n3. Copy the UPI Reference / UTR number and paste it below.');
+      });
+    }
+
+    const submitRefundForm = document.getElementById('submit-refund-ref-form');
+    if (submitRefundForm) {
+      submitRefundForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = submitRefundForm.querySelector('button[type="submit"]');
+        setButtonLoading(btn, true, 'Submitting...');
+        try {
+          const { data: r, error: rErr } = await supabase.rpc('submit_upi_refund', {
+            p_payment_id: Number(payment.id),
+            p_refund_ref: submitRefundForm.refund_ref.value.trim(),
+          });
+          if (rErr) throw rErr;
+          showToast(r.message);
+          initBookingDetails(user);
+        } catch (err) {
+          showToast(err.message, 'error');
+          setButtonLoading(btn, false);
+        }
+      });
+    }
+
+    const confirmRefund = async (btn, received) => {
+      setButtonLoading(btn, true, 'Updating...');
+      try {
+        const { data: r, error: rErr } = await supabase.rpc('confirm_upi_refund_received', {
+          p_payment_id: Number(btn.dataset.pid),
+          p_received: received,
+        });
+        if (rErr) throw rErr;
+        showToast(r.message);
+        initBookingDetails(user);
+      } catch (err) {
+        showToast(err.message, 'error');
+        setButtonLoading(btn, false);
+      }
+    };
+    const refundOkBtn = document.getElementById('confirm-refund-ok-btn');
+    if (refundOkBtn) refundOkBtn.addEventListener('click', () => confirmRefund(refundOkBtn, true));
+    const refundNoBtn = document.getElementById('confirm-refund-no-btn');
+    if (refundNoBtn) refundNoBtn.addEventListener('click', () => confirmRefund(refundNoBtn, false));
+    const adminResolveRefundBtn = document.getElementById('admin-resolve-refund-btn');
+    if (adminResolveRefundBtn) adminResolveRefundBtn.addEventListener('click', () => confirmRefund(adminResolveRefundBtn, true));
 
     const verifyUpiHandler = async (btn, approved) => {
       setButtonLoading(btn, true, approved ? 'Confirming...' : 'Updating...');

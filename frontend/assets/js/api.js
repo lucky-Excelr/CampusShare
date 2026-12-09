@@ -148,16 +148,16 @@ export function formatDateTime(dtStr) {
  */
 export function statusBadgeClass(status) {
   const s = String(status || '').toLowerCase();
-  if (['available', 'verified', 'confirmed', 'completed', 'fulfilled', 'paid', 'successful', 'approved', 'resolved'].includes(s)) {
+  if (['available', 'verified', 'confirmed', 'completed', 'fulfilled', 'paid', 'successful', 'refund completed', 'approved', 'resolved'].includes(s)) {
     return 'badge-success';
   }
-  if (['pending', 'payment initiated', 'verification pending', 'offers received', 'extension requested', 'requested', 'paused', 'partially refunded'].includes(s)) {
+  if (['pending', 'payment initiated', 'verification pending', 'refund pending', 'refund initiated', 'refund verification pending', 'offers received', 'extension requested', 'requested', 'paused', 'partially refunded'].includes(s)) {
     return 'badge-warning';
   }
-  if (['open', 'active', 'refunded'].includes(s)) {
+  if (['open', 'active', 'refunded', 'return requested'].includes(s)) {
     return 'badge-info';
   }
-  if (['rejected', 'cancelled', 'expired', 'unavailable', 'removed', 'failed', 'closed'].includes(s)) {
+  if (['rejected', 'cancelled', 'expired', 'unavailable', 'removed', 'failed', 'closed', 'refund disputed'].includes(s)) {
     return 'badge-error';
   }
   return 'badge-neutral';
