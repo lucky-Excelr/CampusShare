@@ -54,10 +54,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   if (!sessionData) return;
 
-  renderAdminShell(page);
+  renderAdminShell(page, sessionData);
 
   if (page === 'admin-dashboard') await initAdminDashboard();
   if (page === 'admin-verifications') await initAdminVerifications();
+  if (page === 'admin-student-ids') await initAdminStudentIds();
   if (page === 'admin-users') await initAdminUsers();
   if (page === 'admin-listings') await initAdminListings();
   if (page === 'admin-bookings') await initAdminBookings();
@@ -66,43 +67,217 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (page === 'admin-requests') await initAdminRequests();
 });
 
-function renderAdminShell(activeKey) {
+const ADMIN_ICONS = {
+  dashboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>',
+  verifications: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12l2 2 4-4"/><path d="M12 2l7 4v6c0 5-3.5 9.5-7 10-3.5-.5-7-5-7-10V6l7-4z"/></svg>',
+  studentIds: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="12" r="2"/><path d="M14 10h4"/><path d="M14 14h4"/></svg>',
+  approved: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+  users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+  listings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>',
+  bookings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+  payments: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>',
+  requests: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
+  reports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+  menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>',
+  collapse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>',
+};
+
+function renderAdminShell(activeKey, sessionData) {
   const sidebar = document.getElementById('admin-sidebar');
   if (!sidebar) return;
 
+  const currentStatusParam = new URLSearchParams(window.location.search).get('status');
+  const isApprovedSubView = activeKey === 'admin-student-ids' && currentStatusParam === 'Verified';
+
   const links = [
-    { key: 'admin-dashboard', label: 'Dashboard & Categories', href: 'dashboard.html' },
-    { key: 'admin-verifications', label: 'ID Verifications', href: 'verifications.html' },
-    { key: 'admin-users', label: 'Users', href: 'users.html' },
-    { key: 'admin-listings', label: 'Listings', href: 'listings.html' },
-    { key: 'admin-bookings', label: 'Bookings', href: 'bookings.html' },
-    { key: 'admin-payments', label: 'Payments', href: 'payments.html' },
-    { key: 'admin-requests', label: 'Required Requests', href: 'requests.html' },
-    { key: 'admin-reports', label: 'Reports & Disputes', href: 'reports.html' },
+    { key: 'admin-dashboard', label: 'Dashboard & Categories', href: 'dashboard.html', icon: ADMIN_ICONS.dashboard },
+    { key: 'admin-verifications', label: 'ID Verifications', href: 'verifications.html', icon: ADMIN_ICONS.verifications },
+    { key: 'admin-student-ids', label: 'Student ID Management', href: 'student-ids.html', icon: ADMIN_ICONS.studentIds },
+    { key: 'admin-approved', label: 'Approved', href: 'student-ids.html?status=Verified', icon: ADMIN_ICONS.approved },
+    { key: 'admin-users', label: 'Users', href: 'users.html', icon: ADMIN_ICONS.users },
+    { key: 'admin-listings', label: 'Listings', href: 'listings.html', icon: ADMIN_ICONS.listings },
+    { key: 'admin-bookings', label: 'Bookings', href: 'bookings.html', icon: ADMIN_ICONS.bookings },
+    { key: 'admin-payments', label: 'Payments', href: 'payments.html', icon: ADMIN_ICONS.payments },
+    { key: 'admin-requests', label: 'Required Requests', href: 'requests.html', icon: ADMIN_ICONS.requests },
+    { key: 'admin-reports', label: 'Reports & Disputes', href: 'reports.html', icon: ADMIN_ICONS.reports },
   ];
 
+  const isCollapsed = localStorage.getItem('adminSidebarCollapsed') === '1';
+  if (isCollapsed) sidebar.classList.add('collapsed');
+
   sidebar.innerHTML = `
-    <div class="brand-logo mb-4">
-      <span><span class="brand-campus">Campus</span><span class="brand-share">Share</span></span>
+    <div class="admin-sidebar-header">
+      <div class="brand-logo" style="margin:0;">
+        <span class="admin-brand-text"><span class="brand-campus">Campus</span><span class="brand-share">Share</span></span>
+      </div>
+      <span class="badge badge-info admin-badge-role">Admin</span>
     </div>
-    <span class="badge badge-info mb-3" style="align-self:flex-start;">Admin Panel</span>
-    ${links.map((l) => `
-      <a href="${l.href}" class="nav-link ${l.key === activeKey ? 'active' : ''}">${l.label}</a>
-    `).join('')}
-    <div class="mt-4 flex-gap">
-      ${renderThemeToggleButton()}
+    <nav class="admin-sidebar-nav" aria-label="Admin navigation">
+      ${links.map((l) => {
+        const active = l.key === 'admin-approved'
+          ? isApprovedSubView
+          : (l.key === activeKey && !isApprovedSubView);
+        return `
+          <a href="${l.href}" class="admin-nav-link ${active ? 'active' : ''}" title="${escapeHtml(l.label)}">
+            ${l.icon}
+            <span class="admin-nav-label">${escapeHtml(l.label)}</span>
+          </a>
+        `;
+      }).join('')}
+    </nav>
+    <div class="admin-sidebar-footer">
+      <button type="button" id="admin-logout-btn" class="btn btn-danger btn-sm">Logout</button>
     </div>
-    <button type="button" id="admin-logout-btn" class="btn btn-danger btn-sm mt-2">Logout</button>
   `;
 
-  document.getElementById('admin-logout-btn').addEventListener('click', async () => {
-    await supabase.auth.signOut();
-    window.location.href = 'login.html';
+  // Mobile slide-out backdrop
+  let backdrop = document.getElementById('admin-sidebar-backdrop');
+  if (!backdrop) {
+    backdrop = document.createElement('div');
+    backdrop.id = 'admin-sidebar-backdrop';
+    backdrop.className = 'admin-sidebar-backdrop';
+    document.body.appendChild(backdrop);
+  }
+  const closeMobileSidebar = () => {
+    sidebar.classList.remove('open');
+    backdrop.classList.remove('open');
+  };
+  const toggleMobileSidebar = () => {
+    sidebar.classList.toggle('open');
+    backdrop.classList.toggle('open');
+  };
+  backdrop.addEventListener('click', closeMobileSidebar);
+  sidebar.querySelectorAll('.admin-nav-link').forEach((linkEl) => {
+    linkEl.addEventListener('click', closeMobileSidebar);
   });
+
+  // Render compact topbar inside .admin-main
+  const mainEl = document.querySelector('.admin-main');
+  const adminUser = sessionData?.user || {};
+  const adminName = adminUser.full_name || 'Campus Admin';
+  const adminInitials = adminName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0].toUpperCase())
+    .join('') || 'AD';
+  const unreadCount = Number(sessionData?.unread_notifications || 0);
+
+  if (mainEl && !document.getElementById('admin-topbar')) {
+    const topbar = document.createElement('header');
+    topbar.id = 'admin-topbar';
+    topbar.className = 'admin-topbar';
+    topbar.innerHTML = `
+      <div class="admin-topbar-left">
+        <button type="button" id="admin-topbar-mobile-menu" class="admin-icon-btn mobile-only" aria-label="Open menu" title="Menu">${ADMIN_ICONS.menu}</button>
+        <button type="button" id="admin-sidebar-collapse-btn" class="admin-icon-btn desktop-only-inline" aria-label="Toggle sidebar" title="Collapse / Expand Sidebar">${ADMIN_ICONS.collapse}</button>
+        <span class="text-small text-muted" style="font-weight:500;">Admin Console</span>
+      </div>
+      <div class="admin-topbar-right">
+        <div class="admin-notif-wrap">
+          <button type="button" id="admin-notif-btn" class="admin-icon-btn" aria-label="Notifications" title="Notifications">
+            ${ADMIN_ICONS.bell}
+            ${unreadCount > 0 ? `<span class="admin-notif-badge">${unreadCount > 99 ? '99+' : unreadCount}</span>` : ''}
+          </button>
+          <div id="admin-notif-popover" class="admin-notif-popover hidden"></div>
+        </div>
+        ${renderThemeToggleButton()}
+        <div class="admin-profile-pill" title="${escapeHtml(adminUser.email || adminName)}">
+          <span class="admin-avatar">${escapeHtml(adminInitials)}</span>
+          <div class="admin-profile-meta">
+            <span class="admin-profile-name">${escapeHtml(adminName)}</span>
+            <span class="admin-profile-role">Administrator</span>
+          </div>
+        </div>
+        <button type="button" id="admin-topbar-logout-btn" class="btn btn-danger btn-sm">Logout</button>
+      </div>
+    `;
+    mainEl.insertBefore(topbar, mainEl.firstChild);
+
+    document.getElementById('admin-topbar-mobile-menu')?.addEventListener('click', toggleMobileSidebar);
+    document.getElementById('admin-sidebar-collapse-btn')?.addEventListener('click', () => {
+      sidebar.classList.toggle('collapsed');
+      localStorage.setItem('adminSidebarCollapsed', sidebar.classList.contains('collapsed') ? '1' : '0');
+    });
+
+    const handleLogout = async () => {
+      await supabase.auth.signOut();
+      window.location.href = 'login.html';
+    };
+    document.getElementById('admin-topbar-logout-btn')?.addEventListener('click', handleLogout);
+    document.getElementById('admin-logout-btn')?.addEventListener('click', handleLogout);
+
+    // Notification popover
+    const notifBtn = document.getElementById('admin-notif-btn');
+    const notifPopover = document.getElementById('admin-notif-popover');
+    if (notifBtn && notifPopover) {
+      notifBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const isHidden = notifPopover.classList.contains('hidden');
+        if (!isHidden) {
+          notifPopover.classList.add('hidden');
+          return;
+        }
+        notifPopover.classList.remove('hidden');
+        notifPopover.innerHTML = '<p class="text-small text-muted">Loading notifications...</p>';
+        try {
+          const { data: notifs, error } = await supabase
+            .from('notifications')
+            .select('id, title, body, is_read, created_at')
+            .eq('user_id', adminUser.id)
+            .order('created_at', { ascending: false })
+            .limit(8);
+          if (error) throw error;
+          if (!notifs || notifs.length === 0) {
+            notifPopover.innerHTML = '<p class="text-small text-muted">No notifications yet.</p>';
+            return;
+          }
+          notifPopover.innerHTML = `
+            <div class="flex-between mb-2">
+              <strong style="font-size:13px;">Notifications</strong>
+              <button type="button" id="admin-mark-all-read" class="btn btn-secondary btn-sm" style="padding:3px 8px;font-size:11px;">Mark all read</button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              ${notifs.map((n) => `
+                <div style="padding:8px;border-radius:8px;border:1px solid var(--border);background:${n.is_read ? 'var(--bg)' : 'var(--primary-light)'};">
+                  <div style="font-size:12px;font-weight:600;">${escapeHtml(n.title)}</div>
+                  <div class="text-small text-muted">${escapeHtml(n.body)}</div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+          notifPopover.querySelector('#admin-mark-all-read')?.addEventListener('click', async () => {
+            await supabase
+              .from('notifications')
+              .update({ is_read: true })
+              .eq('user_id', adminUser.id)
+              .eq('is_read', false);
+            const badge = notifBtn.querySelector('.admin-notif-badge');
+            if (badge) badge.remove();
+            notifPopover.classList.add('hidden');
+            showToast('Notifications marked as read.');
+          });
+        } catch (err) {
+          notifPopover.innerHTML = `<p class="text-small text-muted">${escapeHtml(err.message)}</p>`;
+        }
+      });
+      document.addEventListener('click', (e) => {
+        if (!notifPopover.classList.contains('hidden') && !notifPopover.contains(e.target) && !notifBtn.contains(e.target)) {
+          notifPopover.classList.add('hidden');
+        }
+      });
+    }
+  } else {
+    document.getElementById('admin-logout-btn')?.addEventListener('click', async () => {
+      await supabase.auth.signOut();
+      window.location.href = 'login.html';
+    });
+  }
 
   const menuToggle = document.getElementById('admin-menu-toggle');
   if (menuToggle) {
-    menuToggle.addEventListener('click', () => sidebar.classList.toggle('open'));
+    menuToggle.addEventListener('click', toggleMobileSidebar);
   }
 }
 
@@ -217,12 +392,12 @@ async function initAdminVerifications() {
       if (error) throw error;
       const rows = data?.verifications || [];
       if (rows.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-muted">No verification records found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="text-muted">No verification records found.</td></tr>';
         return;
       }
       tbody.innerHTML = rows.map((v) => `
         <tr>
-          <td><strong>${escapeHtml(v.full_name)}</strong><div class="text-small text-muted">${escapeHtml(v.email)}</div></td>
+          <td><strong>${escapeHtml(v.full_name)}</strong><div class="text-small text-muted">${escapeHtml(v.email)} · User #${v.user_id}</div></td>
           <td>${escapeHtml(v.usn)}</td>
           <td>${escapeHtml(v.department)} (Sem ${v.semester})</td>
           <td>
@@ -231,6 +406,7 @@ async function initAdminVerifications() {
               : '<span class="badge badge-neutral">No ID uploaded</span>'}
           </td>
           <td><span class="badge ${statusBadgeClass(v.review_status)}">${escapeHtml(v.review_status)}</span></td>
+          <td class="text-small text-muted">${v.reviewed_at ? formatDateTime(v.reviewed_at) : '—'}</td>
           <td>
             <div class="flex-gap">
               <button type="button" class="btn btn-primary btn-sm verify-btn" data-user="${v.user_id}" data-action="Verified" ${v.id_card_path ? '' : 'disabled title="Student has not uploaded an ID card yet"'}>Approve</button>
@@ -270,12 +446,211 @@ async function initAdminVerifications() {
         });
       });
     } catch (err) {
-      tbody.innerHTML = `<tr><td colspan="6">${escapeHtml(err.message)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7">${escapeHtml(err.message)}</td></tr>`;
     }
   };
 
   filter.addEventListener('change', load);
   await load();
+}
+
+async function initAdminStudentIds() {
+  const grid = document.getElementById('student-ids-grid');
+  const summaryEl = document.getElementById('student-ids-summary');
+  const searchInput = document.getElementById('student-id-search');
+  const statusFilter = document.getElementById('student-id-status-filter');
+  const signedUrlCache = new Map();
+  let allStudents = [];
+
+  const initialStatus = new URLSearchParams(window.location.search).get('status');
+  if (initialStatus && ['All', 'Pending', 'Verified', 'Rejected'].includes(initialStatus)) {
+    statusFilter.value = initialStatus;
+  }
+
+  const formatStatusLabel = (status) => {
+    if (status === 'Verified') return 'Approved';
+    return status || 'Pending';
+  };
+
+  const resolveSignedUrl = async (path) => {
+    if (!path) return null;
+    if (signedUrlCache.has(path)) return signedUrlCache.get(path);
+    const url = await getSignedStorageUrl(path, 300);
+    if (url) signedUrlCache.set(path, url);
+    return url;
+  };
+
+  const openStudentModal = async (student) => {
+    const existing = document.getElementById('student-id-modal');
+    if (existing) existing.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'student-id-modal';
+    modal.className = 'modal-backdrop';
+    const displayStatus = formatStatusLabel(student.review_status);
+
+    modal.innerHTML = `
+      <div class="modal-card" style="max-width:680px;">
+        <div class="flex-between mb-3">
+          <div>
+            <h2 style="margin:0;">${escapeHtml(student.full_name)}</h2>
+            <p class="text-small text-muted" style="margin:2px 0 0;">${escapeHtml(student.usn)} · ${escapeHtml(student.email)}</p>
+          </div>
+          <button type="button" id="close-student-id-modal" class="btn btn-secondary btn-sm">Close</button>
+        </div>
+        <div class="student-id-details mb-3" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));padding:10px;border-radius:10px;background:var(--bg);border:1px solid var(--border);">
+          <div class="student-id-row"><span class="student-id-label">Status:</span><span class="badge ${statusBadgeClass(student.review_status)}">${escapeHtml(displayStatus)}</span></div>
+          <div class="student-id-row"><span class="student-id-label">Course:</span><span class="student-id-val">${escapeHtml(student.department || '—')} · Sem ${student.semester || '—'}</span></div>
+          <div class="student-id-row"><span class="student-id-label">USN:</span><span class="student-id-val">${escapeHtml(student.usn)}</span></div>
+          <div class="student-id-row"><span class="student-id-label">Blood Group:</span><span class="student-id-val">${escapeHtml(student.blood_group || '—')}</span></div>
+          <div class="student-id-row"><span class="student-id-label">College:</span><span class="student-id-val">${escapeHtml(student.college_name || 'S.G. Balekundri Institute of Technology')}</span></div>
+          <div class="student-id-row"><span class="student-id-label">Website:</span><span class="student-id-val">${escapeHtml(student.college_website || 'sgbit.edu.in')}</span></div>
+          <div class="student-id-row"><span class="student-id-label">Email:</span><span class="student-id-val" title="${escapeHtml(student.email)}">${escapeHtml(student.email)}</span></div>
+          ${student.reviewed_at ? `<div class="student-id-row"><span class="student-id-label">Reviewed:</span><span class="student-id-val">${escapeHtml(formatDateTime(student.reviewed_at))}</span></div>` : ''}
+        </div>
+        <div id="student-id-modal-media" class="mb-3" style="text-align:center;">
+          ${student.id_card_path ? '<p class="text-small text-muted">Loading full-size ID card...</p>' : '<div class="empty-state"><p>No ID card uploaded by this student.</p></div>'}
+        </div>
+        <div class="flex-gap">
+          ${student.id_card_path ? '<button type="button" id="modal-open-original-btn" class="btn btn-primary btn-sm">Open Original Image</button>' : ''}
+          <button type="button" id="modal-close-btn" class="btn btn-secondary btn-sm">Close</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const close = () => modal.remove();
+    modal.querySelector('#close-student-id-modal').addEventListener('click', close);
+    modal.querySelector('#modal-close-btn').addEventListener('click', close);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) close();
+    });
+
+    if (student.id_card_path) {
+      const mediaBox = modal.querySelector('#student-id-modal-media');
+      const openBtn = modal.querySelector('#modal-open-original-btn');
+      try {
+        const url = await resolveSignedUrl(student.id_card_path);
+        if (!url) throw new Error('ID card not found in storage.');
+        mediaBox.innerHTML = `<img src="${escapeHtml(url)}" alt="ID card for ${escapeHtml(student.full_name)}" style="max-width:100%;max-height:440px;width:auto;height:auto;border-radius:10px;object-fit:contain;border:1px solid var(--border);">`;
+        openBtn.addEventListener('click', async () => {
+          try {
+            const freshUrl = await getSignedStorageUrl(student.id_card_path, 300);
+            if (!freshUrl) throw new Error('ID card not found in storage.');
+            window.open(freshUrl, '_blank', 'noopener,noreferrer');
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+      } catch (err) {
+        mediaBox.innerHTML = `<div class="error-state"><p>${escapeHtml(err.message)}</p></div>`;
+      }
+    }
+  };
+
+  const renderGrid = async () => {
+    const q = searchInput.value.trim().toLowerCase();
+    const status = statusFilter.value;
+
+    const filtered = allStudents.filter((s) => {
+      const matchesStatus = status === 'All' || s.review_status === status;
+      const matchesQuery = !q ||
+        (s.full_name || '').toLowerCase().includes(q) ||
+        (s.usn || '').toLowerCase().includes(q);
+      return matchesStatus && matchesQuery;
+    });
+
+    summaryEl.textContent = `Showing ${filtered.length} of ${allStudents.length} registered student${allStudents.length === 1 ? '' : 's'}`;
+
+    if (filtered.length === 0) {
+      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><p>No matching student records found.</p></div>';
+      return;
+    }
+
+    grid.innerHTML = filtered.map((s) => {
+      const displayStatus = formatStatusLabel(s.review_status);
+      const course = `${s.department || '—'} · Sem ${s.semester || '—'}`;
+      const collegeName = s.college_name || 'S.G. Balekundri Institute of Technology';
+      const collegeWebsite = s.college_website || 'sgbit.edu.in';
+      const bloodGroup = s.blood_group || '—';
+      return `
+        <article class="student-id-card">
+          <div class="student-id-thumb-wrap" data-user-id="${s.user_id}" title="Click to view full size">
+            ${s.id_card_path
+              ? `<img class="student-id-thumb" data-path="${escapeHtml(s.id_card_path)}" data-user-id="${s.user_id}" alt="ID Card of ${escapeHtml(s.full_name)}">
+                 <span class="student-id-zoom-hint">View Full Size</span>`
+              : '<span class="text-small text-muted">No ID Card Uploaded</span>'}
+          </div>
+          <div class="student-id-header">
+            <h3 class="student-id-name" title="${escapeHtml(s.full_name)}">${escapeHtml(s.full_name)}</h3>
+            <span class="badge ${statusBadgeClass(s.review_status)}">${escapeHtml(displayStatus)}</span>
+          </div>
+          <div class="student-id-details">
+            <div class="student-id-row"><span class="student-id-label">USN:</span><span class="student-id-val">${escapeHtml(s.usn)}</span></div>
+            <div class="student-id-row"><span class="student-id-label">Course:</span><span class="student-id-val" title="${escapeHtml(course)}">${escapeHtml(course)}</span></div>
+            <div class="student-id-row"><span class="student-id-label">Blood:</span><span class="student-id-val">${escapeHtml(bloodGroup)}</span></div>
+            <div class="student-id-row"><span class="student-id-label">College:</span><span class="student-id-val" title="${escapeHtml(collegeName)}">${escapeHtml(collegeName)}</span></div>
+            <div class="student-id-row"><span class="student-id-label">Website:</span><span class="student-id-val">${escapeHtml(collegeWebsite)}</span></div>
+            <div class="student-id-row"><span class="student-id-label">Email:</span><span class="student-id-val" title="${escapeHtml(s.email)}">${escapeHtml(s.email)}</span></div>
+          </div>
+          <div class="student-id-actions">
+            <button type="button" class="btn btn-primary btn-sm view-student-id-btn" data-user-id="${s.user_id}">View Full Size</button>
+            ${s.id_card_path ? `<button type="button" class="btn btn-secondary btn-sm open-original-id-btn" data-path="${escapeHtml(s.id_card_path)}">Open Original</button>` : ''}
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('.student-id-thumb').forEach(async (imgEl) => {
+      try {
+        const url = await resolveSignedUrl(imgEl.dataset.path);
+        if (url) imgEl.src = url;
+      } catch {
+        imgEl.alt = 'Unable to load ID card preview';
+      }
+    });
+
+    grid.querySelectorAll('.student-id-thumb-wrap').forEach((wrapEl) => {
+      wrapEl.addEventListener('click', () => {
+        const student = filtered.find((x) => Number(x.user_id) === Number(wrapEl.dataset.userId));
+        if (student) openStudentModal(student);
+      });
+    });
+
+    grid.querySelectorAll('.view-student-id-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const student = filtered.find((x) => Number(x.user_id) === Number(btn.dataset.userId));
+        if (student) openStudentModal(student);
+      });
+    });
+
+    grid.querySelectorAll('.open-original-id-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          const url = await getSignedStorageUrl(btn.dataset.path, 300);
+          if (!url) throw new Error('ID card not found in storage.');
+          window.open(url, '_blank', 'noopener,noreferrer');
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    });
+  };
+
+  try {
+    grid.innerHTML = '<div class="card" style="grid-column:1/-1;"><p class="text-muted">Loading student ID records...</p></div>';
+    const { data, error } = await supabase.rpc('admin_list_verifications', {
+      p_status: 'All',
+    });
+    if (error) throw error;
+    allStudents = data?.verifications || [];
+    await renderGrid();
+  } catch (err) {
+    grid.innerHTML = `<div class="error-state" style="grid-column:1/-1;"><p>${escapeHtml(err.message)}</p></div>`;
+  }
+
+  searchInput.addEventListener('input', renderGrid);
+  statusFilter.addEventListener('change', renderGrid);
 }
 
 async function initAdminUsers() {
@@ -327,46 +702,76 @@ async function initAdminUsers() {
 
 async function initAdminListings() {
   const tbody = document.getElementById('listings-body');
+  const statusFilter = document.getElementById('listings-status-filter');
+  let allListings = [];
+
+  const renderRows = () => {
+    const filterVal = statusFilter ? statusFilter.value : 'All';
+    const rows = filterVal === 'All'
+      ? allListings
+      : allListings.filter((i) => i.status === filterVal);
+
+    if (rows.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="8" class="text-muted">No product listings match this filter.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = rows.map((i) => `
+      <tr>
+        <td><strong>${escapeHtml(i.name)}</strong></td>
+        <td>${escapeHtml(i.category_name || '—')}</td>
+        <td>${escapeHtml(i.owner_name || '—')} (${escapeHtml(i.owner_usn || '')})</td>
+        <td>${formatCurrency(i.price_per_day)}/day</td>
+        <td>
+          <span class="badge ${statusBadgeClass(i.status)}">${escapeHtml(i.status)}</span>
+          ${i.availability_locked ? '<span class="text-small text-muted" title="Admin locked">(Locked)</span>' : ''}
+        </td>
+        <td>${i.renter_name ? `${escapeHtml(i.renter_name)} (${escapeHtml(i.renter_usn || '')})` : '<span class="text-muted">—</span>'}</td>
+        <td class="text-small">
+          ${i.rental_start_time && i.rental_end_time
+            ? `${escapeHtml(formatDateTime(i.rental_start_time))} → ${escapeHtml(formatDateTime(i.rental_end_time))}`
+            : '<span class="text-muted">—</span>'}
+        </td>
+        <td>
+          <select class="select adm-avail-select" data-id="${i.id}" style="width:auto;padding:4px 8px;font-size:12px;">
+            ${['Available', 'Rented', 'Unavailable', 'Paused', 'Removed'].map((st) => `
+              <option value="${st}" ${i.status === st ? 'selected' : ''}>${st}</option>
+            `).join('')}
+          </select>
+        </td>
+      </tr>
+    `).join('');
+
+    tbody.querySelectorAll('.adm-avail-select').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        try {
+          const { data: res, error: mErr } = await supabase.rpc('admin_set_item_availability', {
+            p_item_id: Number(sel.dataset.id),
+            p_status: sel.value,
+          });
+          if (mErr) throw mErr;
+          showToast(res?.message || 'Availability updated.');
+          await load();
+        } catch (err) {
+          showToast(err.message, 'error');
+          await load();
+        }
+      });
+    });
+  };
+
   const load = async () => {
     try {
-      const { data: listings, error } = await supabase
-        .from('items')
-        .select('*, categories(name), users!items_owner_id_fkey(full_name, usn)')
-        .order('created_at', { ascending: false });
+      const { data, error } = await supabase.rpc('admin_list_listings_with_rentals');
       if (error) throw error;
-
-      tbody.innerHTML = (listings || []).map((i) => `
-        <tr>
-          <td><strong>${escapeHtml(i.name)}</strong></td>
-          <td>${escapeHtml(i.categories?.name || '—')}</td>
-          <td>${escapeHtml(i.users?.full_name || '—')} (${escapeHtml(i.users?.usn || '')})</td>
-          <td>${formatCurrency(i.price_per_day)}/day</td>
-          <td><span class="badge ${statusBadgeClass(i.status)}">${escapeHtml(i.status)}</span></td>
-          <td>
-            ${i.status !== 'Removed'
-              ? `<button type="button" class="btn btn-danger btn-sm adm-item-btn" data-id="${i.id}" data-action="remove">Remove</button>`
-              : `<button type="button" class="btn btn-secondary btn-sm adm-item-btn" data-id="${i.id}" data-action="restore">Restore</button>`}
-          </td>
-        </tr>
-      `).join('');
-
-      tbody.querySelectorAll('.adm-item-btn').forEach((b) => {
-        b.addEventListener('click', async () => {
-          try {
-            const { error: mErr } = await supabase.rpc('admin_manage_listing', {
-              p_item_id: Number(b.dataset.id),
-              p_action: b.dataset.action,
-            });
-            if (mErr) throw mErr;
-            showToast('Listing updated.');
-            load();
-          } catch (err) { showToast(err.message, 'error'); }
-        });
-      });
+      allListings = data?.listings || [];
+      renderRows();
     } catch (err) {
-      tbody.innerHTML = `<tr><td colspan="6">${escapeHtml(err.message)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8">${escapeHtml(err.message)}</td></tr>`;
     }
   };
+
+  if (statusFilter) statusFilter.addEventListener('change', renderRows);
   await load();
 }
 

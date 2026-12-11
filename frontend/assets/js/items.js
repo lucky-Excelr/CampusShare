@@ -16,6 +16,7 @@ import {
   renderItemCard,
   renderSkeletonGrid,
   uploadImageToBucket,
+  validateProductImageFile,
 } from './api.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -31,6 +32,24 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (page === 'my-listings') await initMyListings(user);
 });
 
+function subscribeItemCardsRealtime() {
+  if (window._campusItemCardsRealtime) return;
+  window._campusItemCardsRealtime = supabase
+    .channel('public-items-availability')
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'items' },
+      (payload) => {
+        const updated = payload.new;
+        if (!updated?.id) return;
+        document.querySelectorAll(`.item-card[data-item-id="${updated.id}"] .item-card-badge`).forEach((badge) => {
+          badge.className = `badge ${statusBadgeClass(updated.status)} item-card-badge`;
+          badge.textContent = updated.status;
+        });
+      }
+    )
+    .subscribe();
+}
 function normalizeItemCard(row) {
   const imgs = Array.isArray(row.item_images) ? [...row.item_images] : [];
   imgs.sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.id - b.id);
@@ -78,7 +97,7 @@ async function initDashboard(user) {
       supabase
         .from('items')
         .select(selectCols)
-        .eq('status', 'Available')
+        .in('status', ['Available', 'Unavailable', 'Rented'])
         .eq('users.is_blocked', false)
         .eq('users.verification_status', 'Verified')
         .order('created_at', { ascending: false })
@@ -86,7 +105,7 @@ async function initDashboard(user) {
       supabase
         .from('items')
         .select(selectCols)
-        .eq('status', 'Available')
+        .in('status', ['Available', 'Unavailable', 'Rented'])
         .eq('users.is_blocked', false)
         .eq('users.verification_status', 'Verified')
         .order('rental_count', { ascending: false })
@@ -110,6 +129,7 @@ async function initDashboard(user) {
 
     renderSection(recentEl, filterValid(recRes.data), 'No items listed yet. Be the first!');
     renderSection(popularEl, filterValid(popRes.data), 'No popular items yet.');
+    subscribeItemCardsRealtime();
   } catch (err) {
     recentEl.innerHTML = `<div class="error-state" style="grid-column:1/-1;"><p>${escapeHtml(err.message)}</p><button class="btn btn-secondary btn-sm" onclick="location.reload()">Try again</button></div>`;
     popularEl.innerHTML = '';
@@ -206,7 +226,7 @@ async function initExplore() {
           users!items_owner_id_fkey(full_name, verification_status, is_blocked),
           item_images(id, image_path, is_primary)
         `)
-        .eq('status', 'Available');
+        .in('status', ['Available', 'Unavailable', 'Rented']);
 
       if (selectedCatId > 0) {
         const childIds = allCategories
@@ -260,6 +280,7 @@ async function initExplore() {
         return;
       }
       resultsEl.innerHTML = items.slice(0, 60).map(renderItemCard).join('');
+      subscribeItemCardsRealtime();
     } catch (err) {
       resultsEl.innerHTML = `<div class="error-state" style="grid-column:1/-1;"><p>${escapeHtml(err.message)}</p></div>`;
     }
@@ -339,6 +360,9 @@ async function initItemDetails(user) {
 
     const { item, images, availability, booked_slots, reviews, is_owner } = data;
     const galleryImgs = images.length > 0 ? images.map((i) => assetUrl(i.image_path)) : [PLACEHOLDER_IMG];
+    const displayStatus = (item.status === 'Available' && item.has_pending_booking) ? 'Pending Booking' : item.status;
+    const isUnavailable = item.status !== 'Available';
+    const expectedReturnText = item.expected_return_date ? formatDateTime(item.expected_return_date) : '';
 
     mount.innerHTML = `
       <div class="two-col-grid">
@@ -356,7 +380,7 @@ async function initItemDetails(user) {
 
           <div class="card mt-4">
             <div class="flex-between mb-2">
-              <span class="badge ${statusBadgeClass(item.status)}">${escapeHtml(item.status)}</span>
+              <span class="badge ${statusBadgeClass(displayStatus)}">${escapeHtml(displayStatus)}</span>
               <span class="badge badge-neutral">Condition: ${escapeHtml(item.item_condition)}</span>
             </div>
             <h1>${escapeHtml(item.name)}</h1>
@@ -412,6 +436,18 @@ async function initItemDetails(user) {
 
           ${is_owner ? `
             <div class="alert alert-info mt-4">This is your own listing. Manage it from <a href="my-listings.html">My Listings</a>.</div>
+          ` : isUnavailable ? `
+            <div class="mt-4" style="padding:14px;border-radius:12px;border:1px solid var(--border);background:var(--error-bg);">
+              <div class="flex-between mb-2">
+                <strong>${escapeHtml(item.name)}</strong>
+                <span class="badge ${statusBadgeClass(item.status)}">${escapeHtml(item.status)}</span>
+              </div>
+              <p class="text-small" style="color:var(--error);font-weight:600;">This product is currently rented and unavailable. Please check back later.</p>
+              ${expectedReturnText ? `<p class="text-small text-muted mt-2">Expected return date: <strong>${escapeHtml(expectedReturnText)}</strong></p>` : ''}
+              <button type="button" id="book-now-btn" class="btn btn-secondary btn-full mt-3" disabled>
+                Rent Now (Unavailable)
+              </button>
+            </div>
           ` : `
             <form id="booking-request-form" class="mt-4">
               <div class="form-group">
@@ -432,8 +468,8 @@ async function initItemDetails(user) {
                 <div class="price-row total"><span>Estimated Total</span><span id="calc-total">${formatCurrency(Number(item.deposit_amount) + Number(item.extra_charges))}</span></div>
               </div>
 
-              <button type="submit" id="book-now-btn" class="btn btn-accent btn-full" ${item.status !== 'Available' ? 'disabled' : ''}>
-                Request Booking
+              <button type="submit" id="book-now-btn" class="btn btn-accent btn-full">
+                Rent Now
               </button>
               <p class="text-small text-muted mt-2">No delivery — campus meetup at ${escapeHtml(item.pickup_location)}.</p>
             </form>
@@ -525,6 +561,19 @@ async function initItemDetails(user) {
         }
       });
     }
+
+    if (!window._campusItemDetailRealtime) {
+      window._campusItemDetailRealtime = supabase
+        .channel(`item-detail-${item.id}`)
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'items', filter: `id=eq.${item.id}` },
+          () => {
+            initItemDetails(user);
+          }
+        )
+        .subscribe();
+    }
   } catch (err) {
     mount.innerHTML = `<div class="error-state"><p>${escapeHtml(err.message)}</p></div>`;
   }
@@ -550,11 +599,32 @@ async function initListItemForm(user) {
 
   const photosInput = document.getElementById('photos');
   const previewGrid = document.getElementById('photo-preview-grid');
+  const validateSelectedPhotos = () => {
+    const selected = Array.from(photosInput.files || []).slice(0, 5);
+    for (const file of selected) {
+      const errMsg = validateProductImageFile(file);
+      if (errMsg) return errMsg;
+    }
+    return null;
+  };
+
   photosInput.addEventListener('change', () => {
     previewGrid.innerHTML = '';
+    const photoErrEl = form?.querySelector('[data-error-for="photos"]');
+    if (photoErrEl) photoErrEl.textContent = '';
+
+    const errMsg = validateSelectedPhotos();
+    if (errMsg) {
+      if (photoErrEl) photoErrEl.textContent = errMsg;
+      showToast(errMsg, 'error');
+      photosInput.value = '';
+      return;
+    }
+
     Array.from(photosInput.files).slice(0, 5).forEach((file) => {
       const url = URL.createObjectURL(file);
-      previewGrid.innerHTML += `<div class="preview-thumb"><img src="${url}" alt="Preview"></div>`;
+      const sizeKb = Math.max(1, Math.round(file.size / 1024));
+      previewGrid.innerHTML += `<div class="preview-thumb" title="${escapeHtml(file.name)} (${sizeKb} KB)"><img src="${url}" alt="Preview"></div>`;
     });
   });
 
@@ -604,6 +674,10 @@ async function initListItemForm(user) {
     if (pickup_location.length < 3) errors.pickup_location = 'Please specify a campus pickup location.';
     if (!available_from || !available_to || new Date(available_to) <= new Date(available_from)) {
       errors.available_to = 'Available-to date must be after available-from date.';
+    }
+    const photoValidationError = validateSelectedPhotos();
+    if (photoValidationError) {
+      errors.photos = photoValidationError;
     }
 
     if (Object.keys(errors).length > 0) {

@@ -162,6 +162,35 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const registerForm = document.getElementById('register-form');
   if (registerForm) {
+    const validateUsn = (rawUsn) => {
+      const normalized = String(rawUsn || '').trim().toUpperCase();
+      if (!normalized.startsWith('2BU')) {
+        return 'Invalid USN. Your USN must start with 2BU.';
+      }
+      if (!/^2BU[0-9]{2}[A-Z]{2,4}[0-9]{3}$/.test(normalized)) {
+        return 'Invalid USN. Expected format: 2BU followed by year, branch, and roll number (e.g. 2BU23CS001).';
+      }
+      return null;
+    };
+
+    if (registerForm.usn) {
+      registerForm.usn.addEventListener('input', () => {
+        const pos = registerForm.usn.selectionStart;
+        registerForm.usn.value = registerForm.usn.value.toUpperCase();
+        if (typeof pos === 'number') {
+          registerForm.usn.setSelectionRange(pos, pos);
+        }
+      });
+      registerForm.usn.addEventListener('blur', () => {
+        const val = registerForm.usn.value.trim().toUpperCase();
+        registerForm.usn.value = val;
+        const usnErrEl = registerForm.querySelector('[data-error-for="usn"]');
+        if (usnErrEl) {
+          usnErrEl.textContent = val ? (validateUsn(val) || '') : '';
+        }
+      });
+    }
+
     registerForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = document.getElementById('register-submit');
@@ -171,6 +200,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       const full_name = registerForm.full_name.value.trim();
       const usn = registerForm.usn.value.trim().toUpperCase();
+      registerForm.usn.value = usn;
       const email = registerForm.email.value.trim().toLowerCase();
       const mobile = registerForm.mobile.value.trim();
       const department = registerForm.department.value.trim();
@@ -181,7 +211,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       const errors = {};
       if (full_name.length < 2) errors.full_name = 'Please enter your full name.';
-      if (!/^[A-Z0-9]{4,30}$/.test(usn)) errors.usn = 'USN must be 4 to 30 uppercase letters or digits.';
+      const usnError = validateUsn(usn);
+      if (usnError) errors.usn = usnError;
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = 'Please enter a valid college email address.';
       if (!/^[0-9]{10}$/.test(mobile)) errors.mobile = 'Please enter a valid 10-digit mobile number.';
       if (department.length < 2) errors.department = 'Please enter your department.';

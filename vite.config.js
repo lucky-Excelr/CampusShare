@@ -30,6 +30,7 @@ export default defineConfig({
         adminLogin: resolve(__dirname, 'admin/login.html'),
         adminDashboard: resolve(__dirname, 'admin/dashboard.html'),
         adminVerifications: resolve(__dirname, 'admin/verifications.html'),
+        adminStudentIds: resolve(__dirname, 'admin/student-ids.html'),
         adminUsers: resolve(__dirname, 'admin/users.html'),
         adminListings: resolve(__dirname, 'admin/listings.html'),
         adminBookings: resolve(__dirname, 'admin/bookings.html'),

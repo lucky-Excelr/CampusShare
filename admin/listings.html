@@ -14,12 +14,22 @@
     <aside id="admin-sidebar" class="admin-sidebar"></aside>
     <main class="admin-main">
       <div class="section-header">
-        <h1>All Item Listings</h1>
-        <button type="button" id="admin-menu-toggle" class="btn btn-secondary btn-sm mobile-only">Menu</button>
+        <h1>All Item Listings &amp; Availability</h1>
+        <div class="flex-gap">
+          <select class="select" id="listings-status-filter" style="width:auto;">
+            <option value="All">All Statuses</option>
+            <option value="Available">Available</option>
+            <option value="Rented">Rented</option>
+            <option value="Unavailable">Unavailable</option>
+            <option value="Paused">Paused</option>
+            <option value="Removed">Removed</option>
+          </select>
+          <button type="button" id="admin-menu-toggle" class="btn btn-secondary btn-sm mobile-only">Menu</button>
+        </div>
       </div>
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>Item</th><th>Category</th><th>Owner</th><th>Price</th><th>Status</th><th>Action</th></tr></thead>
+          <thead><tr><th>Item</th><th>Category</th><th>Owner</th><th>Price</th><th>Availability</th><th>Current Renter</th><th>Rental Period</th><th>Set Availability</th></tr></thead>
           <tbody id="listings-body"></tbody>
         </table>
       </div>

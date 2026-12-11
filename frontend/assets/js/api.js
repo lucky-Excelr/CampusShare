@@ -18,11 +18,28 @@ export const APP_BASE = (() => {
 export const PLACEHOLDER_IMG = placeholderImg;
 
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
+export const MAX_PRODUCT_IMAGE_BYTES = 100 * 1024;
 const ALLOWED_MIME_TO_EXT = {
   'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
 };
+
+/**
+ * Validates a product image file against the 100 KB limit and allowed image formats.
+ * Returns an error message string if invalid, or null if valid.
+ */
+export function validateProductImageFile(file) {
+  if (!file) return 'No file selected.';
+  if (!ALLOWED_MIME_TO_EXT[file.type]) {
+    return 'Only JPG, JPEG, PNG, and WEBP images are allowed.';
+  }
+  if (file.size > MAX_PRODUCT_IMAGE_BYTES) {
+    return 'Image size must not exceed 100 KB. Please select a smaller image.';
+  }
+  return null;
+}
 
 /**
  * Resolves a Supabase Storage path (e.g. "item-images/uid/file.jpg"), full URL,
@@ -84,12 +101,16 @@ export async function uploadImageToBucket(bucket, folder, file) {
   if (!file) {
     throw new Error('No file selected.');
   }
-  if (file.size > MAX_UPLOAD_BYTES) {
+  if (bucket === 'item-images') {
+    if (file.size > MAX_PRODUCT_IMAGE_BYTES) {
+      throw new Error('Image size must not exceed 100 KB. Please select a smaller image.');
+    }
+  } else if (file.size > MAX_UPLOAD_BYTES) {
     throw new Error('Image size must be 2 MB or less.');
   }
   const ext = ALLOWED_MIME_TO_EXT[file.type];
   if (!ext) {
-    throw new Error('Only JPG, PNG, and WEBP images are allowed.');
+    throw new Error('Only JPG, JPEG, PNG, and WEBP images are allowed.');
   }
 
   const uniqueName = `${crypto.randomUUID()}.${ext}`;
@@ -151,7 +172,10 @@ export function statusBadgeClass(status) {
   if (['available', 'verified', 'confirmed', 'completed', 'fulfilled', 'paid', 'successful', 'refund completed', 'approved', 'resolved'].includes(s)) {
     return 'badge-success';
   }
-  if (['pending', 'payment initiated', 'verification pending', 'refund pending', 'refund initiated', 'refund verification pending', 'offers received', 'extension requested', 'requested', 'paused', 'partially refunded'].includes(s)) {
+  if (s === 'rented') {
+    return 'badge-orange';
+  }
+  if (['pending', 'pending booking', 'payment initiated', 'verification pending', 'refund pending', 'refund initiated', 'refund verification pending', 'offers received', 'extension requested', 'requested', 'paused', 'partially refunded'].includes(s)) {
     return 'badge-warning';
   }
   if (['open', 'active', 'refunded', 'return requested'].includes(s)) {
@@ -645,12 +669,13 @@ export async function initStudentShell(activeKey, { requireAuth = true } = {}) {
 export function renderItemCard(item) {
   const img = assetUrl(item.primary_image);
   const rating = Number(item.rating_avg || 0) > 0 ? Number(item.rating_avg).toFixed(1) : 'New';
-  const badgeClass = statusBadgeClass(item.status);
+  const displayStatus = (item.status === 'Available' && item.has_pending_booking) ? 'Pending Booking' : item.status;
+  const badgeClass = statusBadgeClass(displayStatus);
   return `
-    <a href="item-details.html?id=${encodeURIComponent(item.id)}" class="item-card">
+    <a href="item-details.html?id=${encodeURIComponent(item.id)}" class="item-card" data-item-id="${escapeHtml(item.id)}">
       <div class="item-card-media">
         <img src="${escapeHtml(img)}" alt="${escapeHtml(item.name)}" loading="lazy" onerror="this.src='${PLACEHOLDER_IMG}'">
-        <span class="badge ${badgeClass} item-card-badge">${escapeHtml(item.status)}</span>
+        <span class="badge ${badgeClass} item-card-badge">${escapeHtml(displayStatus)}</span>
       </div>
       <div class="item-card-body">
         <div class="item-card-title">${escapeHtml(item.name)}</div>
