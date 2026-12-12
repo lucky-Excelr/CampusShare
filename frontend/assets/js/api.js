@@ -169,7 +169,13 @@ export function formatDateTime(dtStr) {
  */
 export function statusBadgeClass(status) {
   const s = String(status || '').toLowerCase();
-  if (['available', 'verified', 'confirmed', 'completed', 'fulfilled', 'paid', 'successful', 'refund completed', 'approved', 'resolved'].includes(s)) {
+  if (s === 'available') {
+    return 'badge-available';
+  }
+  if (s === 'unavailable') {
+    return 'badge-unavailable';
+  }
+  if (['verified', 'confirmed', 'completed', 'fulfilled', 'paid', 'successful', 'refund completed', 'approved', 'resolved'].includes(s)) {
     return 'badge-success';
   }
   if (s === 'rented') {
@@ -181,10 +187,17 @@ export function statusBadgeClass(status) {
   if (['open', 'active', 'refunded', 'return requested'].includes(s)) {
     return 'badge-info';
   }
-  if (['rejected', 'cancelled', 'expired', 'unavailable', 'removed', 'failed', 'closed', 'refund disputed'].includes(s)) {
+  if (['rejected', 'cancelled', 'expired', 'removed', 'failed', 'closed', 'refund disputed'].includes(s)) {
     return 'badge-error';
   }
   return 'badge-neutral';
+}
+
+export function formatAvailabilityLabel(status) {
+  const s = String(status || '').toLowerCase();
+  if (s === 'available') return 'AVAILABLE';
+  if (s === 'unavailable') return 'UNAVAILABLE';
+  return status || 'AVAILABLE';
 }
 
 /**
@@ -508,8 +521,8 @@ export async function initStudentShell(activeKey, { requireAuth = true } = {}) {
           }
           const { data, error } = await supabase
             .from('items')
-            .select('id, name, price_per_day, categories(name), users!items_owner_id_fkey(is_blocked, verification_status)')
-            .eq('status', 'Available')
+            .select('id, name, status, price_per_day, categories(name), users!items_owner_id_fkey(is_blocked, verification_status)')
+            .in('status', ['Available', 'Unavailable', 'Rented'])
             .or(`name.ilike.%${safeQ}%,description.ilike.%${safeQ}%`)
             .limit(6);
           if (error) throw error;
@@ -524,7 +537,7 @@ export async function initStudentShell(activeKey, { requireAuth = true } = {}) {
           searchResults.innerHTML = valid.map((item) => `
             <a href="item-details.html?id=${encodeURIComponent(item.id)}" class="nav-search-item">
               <div>
-                <div class="nav-search-title">${escapeHtml(item.name)}</div>
+                <div class="nav-search-title">${escapeHtml(item.name)} <span class="badge ${statusBadgeClass(item.status)}" style="margin-left:6px;">${escapeHtml(formatAvailabilityLabel(item.status))}</span></div>
                 <div class="text-small text-muted">${escapeHtml(item.categories?.name || 'Item')}</div>
               </div>
               <span class="text-price">${formatCurrency(item.price_per_day)}/d</span>
@@ -671,11 +684,12 @@ export function renderItemCard(item) {
   const rating = Number(item.rating_avg || 0) > 0 ? Number(item.rating_avg).toFixed(1) : 'New';
   const displayStatus = (item.status === 'Available' && item.has_pending_booking) ? 'Pending Booking' : item.status;
   const badgeClass = statusBadgeClass(displayStatus);
+  const badgeLabel = formatAvailabilityLabel(displayStatus);
   return `
     <a href="item-details.html?id=${encodeURIComponent(item.id)}" class="item-card" data-item-id="${escapeHtml(item.id)}">
       <div class="item-card-media">
         <img src="${escapeHtml(img)}" alt="${escapeHtml(item.name)}" loading="lazy" onerror="this.src='${PLACEHOLDER_IMG}'">
-        <span class="badge ${badgeClass} item-card-badge">${escapeHtml(displayStatus)}</span>
+        <span class="badge ${badgeClass} item-card-badge">${escapeHtml(badgeLabel)}</span>
       </div>
       <div class="item-card-body">
         <div class="item-card-title">${escapeHtml(item.name)}</div>

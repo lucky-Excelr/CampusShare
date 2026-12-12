@@ -284,6 +284,7 @@
   position: absolute;
   top: var(--space-2);
   left: var(--space-2);
+  z-index: 2;
 }
 
 .item-card-body {
@@ -337,6 +338,8 @@
 }
 
 .badge-success { background: var(--success-bg); color: var(--success); }
+.badge-available { background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; }
+.badge-unavailable { background: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5; }
 .badge-warning { background: var(--warning-bg); color: var(--warning); }
 .badge-orange { background: rgba(249, 115, 22, 0.16); color: #ea580c; border: 1px solid rgba(249, 115, 22, 0.32); }
 .badge-error { background: var(--error-bg); color: var(--error); }

@@ -9,6 +9,7 @@ import {
   formatCurrency,
   formatDateTime,
   statusBadgeClass,
+  formatAvailabilityLabel,
   showToast,
   setButtonLoading,
   showFieldErrors,
@@ -42,9 +43,10 @@ function subscribeItemCardsRealtime() {
       (payload) => {
         const updated = payload.new;
         if (!updated?.id) return;
-        document.querySelectorAll(`.item-card[data-item-id="${updated.id}"] .item-card-badge`).forEach((badge) => {
+        const label = formatAvailabilityLabel(updated.status);
+        document.querySelectorAll(`.item-card[data-item-id="${updated.id}"] .item-card-badge, .card[data-item-id="${updated.id}"] .item-card-badge`).forEach((badge) => {
           badge.className = `badge ${statusBadgeClass(updated.status)} item-card-badge`;
-          badge.textContent = updated.status;
+          badge.textContent = label;
         });
       }
     )
@@ -361,7 +363,8 @@ async function initItemDetails(user) {
     const { item, images, availability, booked_slots, reviews, is_owner } = data;
     const galleryImgs = images.length > 0 ? images.map((i) => assetUrl(i.image_path)) : [PLACEHOLDER_IMG];
     const displayStatus = (item.status === 'Available' && item.has_pending_booking) ? 'Pending Booking' : item.status;
-    const isUnavailable = item.status !== 'Available';
+    const isHardLocked = Boolean(item.availability_locked) || ['Paused', 'Removed'].includes(item.status);
+    const hasCurrentRental = ['Unavailable', 'Rented'].includes(item.status);
     const expectedReturnText = item.expected_return_date ? formatDateTime(item.expected_return_date) : '';
 
     mount.innerHTML = `
@@ -380,7 +383,7 @@ async function initItemDetails(user) {
 
           <div class="card mt-4">
             <div class="flex-between mb-2">
-              <span class="badge ${statusBadgeClass(displayStatus)}">${escapeHtml(displayStatus)}</span>
+              <span class="badge ${statusBadgeClass(displayStatus)}">${escapeHtml(formatAvailabilityLabel(displayStatus))}</span>
               <span class="badge badge-neutral">Condition: ${escapeHtml(item.item_condition)}</span>
             </div>
             <h1>${escapeHtml(item.name)}</h1>
@@ -436,11 +439,11 @@ async function initItemDetails(user) {
 
           ${is_owner ? `
             <div class="alert alert-info mt-4">This is your own listing. Manage it from <a href="my-listings.html">My Listings</a>.</div>
-          ` : isUnavailable ? `
+          ` : isHardLocked ? `
             <div class="mt-4" style="padding:14px;border-radius:12px;border:1px solid var(--border);background:var(--error-bg);">
               <div class="flex-between mb-2">
                 <strong>${escapeHtml(item.name)}</strong>
-                <span class="badge ${statusBadgeClass(item.status)}">${escapeHtml(item.status)}</span>
+                <span class="badge ${statusBadgeClass(item.status)}">${escapeHtml(formatAvailabilityLabel(item.status))}</span>
               </div>
               <p class="text-small" style="color:var(--error);font-weight:600;">This product is currently rented and unavailable. Please check back later.</p>
               ${expectedReturnText ? `<p class="text-small text-muted mt-2">Expected return date: <strong>${escapeHtml(expectedReturnText)}</strong></p>` : ''}
@@ -449,6 +452,15 @@ async function initItemDetails(user) {
               </button>
             </div>
           ` : `
+            ${hasCurrentRental ? `
+              <div class="mt-3" style="padding:12px;border-radius:10px;border:1px solid var(--border);background:var(--error-bg);">
+                <div class="flex-between mb-1">
+                  <span class="badge ${statusBadgeClass(item.status)}">${escapeHtml(formatAvailabilityLabel(item.status))}</span>
+                  ${expectedReturnText ? `<span class="text-small text-muted">Return: <strong>${escapeHtml(expectedReturnText)}</strong></span>` : ''}
+                </div>
+                <p class="text-small" style="color:var(--error);margin:4px 0 0;">Currently booked for listed slot(s). Select non-overlapping dates below to book another period.</p>
+              </div>
+            ` : ''}
             <form id="booking-request-form" class="mt-4">
               <div class="form-group">
                 <label class="form-label" for="start_time">Pickup Date &amp; Time</label>
@@ -460,6 +472,8 @@ async function initItemDetails(user) {
                 <input class="input" type="datetime-local" id="end_time" name="end_time" required>
                 <div class="field-error" data-error-for="end_time"></div>
               </div>
+
+              <div id="selected-period-status" class="mb-3"></div>
 
               <div class="price-breakdown">
                 <div class="price-row"><span>Estimated Rent (<span id="calc-duration">—</span>)</span><span id="calc-rent">₹0</span></div>
@@ -487,15 +501,51 @@ async function initItemDetails(user) {
       });
     });
 
-    // Live price calculation preview
+    // Live price calculation preview + selected date-range overlap check
     const startInput = document.getElementById('start_time');
     const endInput = document.getElementById('end_time');
+    const periodStatusEl = document.getElementById('selected-period-status');
+    const bookNowBtn = document.getElementById('book-now-btn');
     if (startInput && endInput) {
       const updatePreview = () => {
-        if (!startInput.value || !endInput.value) return;
+        if (!startInput.value || !endInput.value) {
+          if (periodStatusEl) periodStatusEl.innerHTML = '';
+          if (bookNowBtn) bookNowBtn.disabled = false;
+          return;
+        }
         const s = new Date(startInput.value).getTime();
         const e = new Date(endInput.value).getTime();
-        if (e <= s) return;
+        if (e <= s) {
+          if (periodStatusEl) periodStatusEl.innerHTML = '';
+          return;
+        }
+
+        const overlaps = booked_slots.some((b) => {
+          const bs = new Date(b.start_time).getTime();
+          const be = new Date(b.end_time).getTime();
+          return bs < e && be > s;
+        });
+
+        if (periodStatusEl && bookNowBtn) {
+          if (overlaps) {
+            periodStatusEl.innerHTML = `
+              <div class="flex-gap" style="padding:8px 10px;border-radius:8px;background:var(--error-bg);border:1px solid #FCA5A5;">
+                <span class="badge badge-unavailable">UNAVAILABLE</span>
+                <span class="text-small" style="color:var(--error);">Selected dates overlap an existing booking.</span>
+              </div>
+            `;
+            bookNowBtn.disabled = true;
+          } else {
+            periodStatusEl.innerHTML = `
+              <div class="flex-gap" style="padding:8px 10px;border-radius:8px;background:var(--success-bg);border:1px solid #86EFAC;">
+                <span class="badge badge-available">AVAILABLE</span>
+                <span class="text-small" style="color:var(--success);">Selected dates are available for booking.</span>
+              </div>
+            `;
+            bookNowBtn.disabled = false;
+          }
+        }
+
         const hours = (e - s) / 3600000;
         let rent = 0;
         let label = '';
@@ -769,11 +819,13 @@ async function initMyListings(user) {
       return;
     }
 
-    gridEl.innerHTML = items.map((item) => `
-      <div class="card">
+    gridEl.innerHTML = items.map((item) => {
+      const isRentedOrUnavailable = ['Unavailable', 'Rented'].includes(item.status);
+      return `
+      <div class="card" data-item-id="${item.id}">
         <div class="item-card-media" style="border-radius:12px;margin-bottom:12px;">
           <img src="${escapeHtml(assetUrl(item.primary_image))}" alt="${escapeHtml(item.name)}" onerror="this.src='${PLACEHOLDER_IMG}'">
-          <span class="badge ${statusBadgeClass(item.status)} item-card-badge">${escapeHtml(item.status)}</span>
+          <span class="badge ${statusBadgeClass(item.status)} item-card-badge">${escapeHtml(formatAvailabilityLabel(item.status))}</span>
         </div>
         <h3>${escapeHtml(item.name)}</h3>
         <div class="text-price mt-2">${formatCurrency(item.price_per_day)} / day</div>
@@ -781,13 +833,18 @@ async function initMyListings(user) {
         <div class="flex-gap">
           <a href="item-details.html?id=${item.id}" class="btn btn-secondary btn-sm">View</a>
           <button type="button" class="btn btn-secondary btn-sm edit-item-btn" data-id="${item.id}">Edit</button>
-          <button type="button" class="btn btn-secondary btn-sm toggle-status-btn" data-id="${item.id}" data-status="${item.status}">
-            ${item.status === 'Available' ? 'Pause' : 'Activate'}
-          </button>
+          ${!isRentedOrUnavailable ? `
+            <button type="button" class="btn btn-secondary btn-sm toggle-status-btn" data-id="${item.id}" data-status="${item.status}">
+              ${item.status === 'Available' ? 'Pause' : 'Activate'}
+            </button>
+          ` : ''}
           <button type="button" class="btn btn-danger btn-sm remove-item-btn" data-id="${item.id}">Remove</button>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
+
+    subscribeItemCardsRealtime();
 
     gridEl.querySelectorAll('.edit-item-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
