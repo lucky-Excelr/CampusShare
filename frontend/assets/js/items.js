@@ -81,60 +81,80 @@ async function initDashboard(user) {
     catMount.innerHTML = '';
   }
 
-  // Load Recent & Popular
+  // Load Recent, Popular & All Items (including Unavailable / booked items)
   const recentEl = document.getElementById('recent-grid');
   const popularEl = document.getElementById('popular-grid');
+  const allEl = document.getElementById('all-items-grid');
   recentEl.innerHTML = renderSkeletonGrid(4);
   popularEl.innerHTML = renderSkeletonGrid(4);
+  if (allEl) allEl.innerHTML = renderSkeletonGrid(4);
 
   try {
-    const selectCols = `
-      *,
-      categories(name),
-      users!items_owner_id_fkey(full_name, verification_status, is_blocked),
-      item_images(id, image_path, is_primary)
-    `;
-
-    const [recRes, popRes] = await Promise.all([
-      supabase
+    let allItems = [];
+    const { data: rpcData, error: rpcErr } = await supabase.rpc('list_dashboard_items');
+    if (!rpcErr && Array.isArray(rpcData?.items)) {
+      allItems = rpcData.items.map((r) => ({
+        ...r,
+        status: r.computed_availability || r.status,
+      }));
+    } else {
+      const selectCols = `
+        *,
+        categories(name),
+        users!items_owner_id_fkey(full_name, verification_status, is_blocked),
+        item_images(id, image_path, is_primary)
+      `;
+      const { data: fallbackRows, error: fbErr } = await supabase
         .from('items')
         .select(selectCols)
-        .in('status', ['Available', 'Unavailable', 'Rented'])
+        .not('status', 'in', '("Paused","Removed")')
         .eq('users.is_blocked', false)
         .eq('users.verification_status', 'Verified')
-        .order('created_at', { ascending: false })
-        .limit(8),
-      supabase
-        .from('items')
-        .select(selectCols)
-        .in('status', ['Available', 'Unavailable', 'Rented'])
-        .eq('users.is_blocked', false)
-        .eq('users.verification_status', 'Verified')
-        .order('rental_count', { ascending: false })
-        .order('rating_avg', { ascending: false })
-        .limit(8),
-    ]);
+        .order('created_at', { ascending: false });
+      if (fbErr) throw fbErr;
+      allItems = (fallbackRows || [])
+        .filter((r) => r.users && !r.users.is_blocked && r.users.verification_status === 'Verified')
+        .map(normalizeItemCard);
+    }
 
-    if (recRes.error) throw recRes.error;
-    if (popRes.error) throw popRes.error;
-
-    const filterValid = (rows) =>
-      (rows || []).filter((r) => r.users && !r.users.is_blocked && r.users.verification_status === 'Verified').map(normalizeItemCard);
+    const recentList = allItems.slice(0, 8);
+    const popularList = [...allItems]
+      .sort((a, b) => (Number(b.rental_count || 0) - Number(a.rental_count || 0)) || (Number(b.rating_avg || 0) - Number(a.rating_avg || 0)))
+      .slice(0, 8);
 
     const renderSection = (el, list, emptyMsg) => {
+      if (!el) return;
       if (!list || list.length === 0) {
         el.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><p>${emptyMsg}</p></div>`;
         return;
       }
-      el.innerHTML = list.map(renderItemCard).join('');
+      el.innerHTML = list.map((item) => renderItemCard(item, { showAvailabilityBadge: true })).join('');
     };
 
-    renderSection(recentEl, filterValid(recRes.data), 'No items listed yet. Be the first!');
-    renderSection(popularEl, filterValid(popRes.data), 'No popular items yet.');
+    renderSection(recentEl, recentList, 'No items listed yet. Be the first!');
+    renderSection(popularEl, popularList, 'No popular items yet.');
+    renderSection(allEl, allItems, 'No items listed yet. Be the first!');
     subscribeItemCardsRealtime();
+    if (!window._campusDashboardBookingsRealtime) {
+      window._campusDashboardBookingsRealtime = supabase
+        .channel('dashboard-bookings-availability')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, () => {
+          initDashboard(user);
+        })
+        .subscribe();
+    }
+    if (!window._campusDashboardFocusSync) {
+      window._campusDashboardFocusSync = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          initDashboard(user);
+        }
+      });
+    }
   } catch (err) {
     recentEl.innerHTML = `<div class="error-state" style="grid-column:1/-1;"><p>${escapeHtml(err.message)}</p><button class="btn btn-secondary btn-sm" onclick="location.reload()">Try again</button></div>`;
     popularEl.innerHTML = '';
+    if (allEl) allEl.innerHTML = '';
   }
 
   // Load Required Item Board preview (only shown when open requests exist)
@@ -281,7 +301,7 @@ async function initExplore() {
         `;
         return;
       }
-      resultsEl.innerHTML = items.slice(0, 60).map(renderItemCard).join('');
+      resultsEl.innerHTML = items.slice(0, 60).map((item) => renderItemCard(item, { showAvailabilityBadge: false })).join('');
       subscribeItemCardsRealtime();
     } catch (err) {
       resultsEl.innerHTML = `<div class="error-state" style="grid-column:1/-1;"><p>${escapeHtml(err.message)}</p></div>`;
@@ -362,9 +382,7 @@ async function initItemDetails(user) {
 
     const { item, images, availability, booked_slots, reviews, is_owner } = data;
     const galleryImgs = images.length > 0 ? images.map((i) => assetUrl(i.image_path)) : [PLACEHOLDER_IMG];
-    const displayStatus = (item.status === 'Available' && item.has_pending_booking) ? 'Pending Booking' : item.status;
     const isHardLocked = Boolean(item.availability_locked) || ['Paused', 'Removed'].includes(item.status);
-    const hasCurrentRental = ['Unavailable', 'Rented'].includes(item.status);
     const expectedReturnText = item.expected_return_date ? formatDateTime(item.expected_return_date) : '';
 
     mount.innerHTML = `
@@ -383,7 +401,6 @@ async function initItemDetails(user) {
 
           <div class="card mt-4">
             <div class="flex-between mb-2">
-              <span class="badge ${statusBadgeClass(displayStatus)}">${escapeHtml(formatAvailabilityLabel(displayStatus))}</span>
               <span class="badge badge-neutral">Condition: ${escapeHtml(item.item_condition)}</span>
             </div>
             <h1>${escapeHtml(item.name)}</h1>
@@ -452,15 +469,6 @@ async function initItemDetails(user) {
               </button>
             </div>
           ` : `
-            ${hasCurrentRental ? `
-              <div class="mt-3" style="padding:12px;border-radius:10px;border:1px solid var(--border);background:var(--error-bg);">
-                <div class="flex-between mb-1">
-                  <span class="badge ${statusBadgeClass(item.status)}">${escapeHtml(formatAvailabilityLabel(item.status))}</span>
-                  ${expectedReturnText ? `<span class="text-small text-muted">Return: <strong>${escapeHtml(expectedReturnText)}</strong></span>` : ''}
-                </div>
-                <p class="text-small" style="color:var(--error);margin:4px 0 0;">Currently booked for listed slot(s). Select non-overlapping dates below to book another period.</p>
-              </div>
-            ` : ''}
             <form id="booking-request-form" class="mt-4">
               <div class="form-group">
                 <label class="form-label" for="start_time">Pickup Date &amp; Time</label>
@@ -531,7 +539,7 @@ async function initItemDetails(user) {
             periodStatusEl.innerHTML = `
               <div class="flex-gap" style="padding:8px 10px;border-radius:8px;background:var(--error-bg);border:1px solid #FCA5A5;">
                 <span class="badge badge-unavailable">UNAVAILABLE</span>
-                <span class="text-small" style="color:var(--error);">Selected dates overlap an existing booking.</span>
+                <span class="text-small" style="color:var(--error);">This item is already booked for those dates. Try another time.</span>
               </div>
             `;
             bookNowBtn.disabled = true;
@@ -618,6 +626,13 @@ async function initItemDetails(user) {
         .on(
           'postgres_changes',
           { event: 'UPDATE', schema: 'public', table: 'items', filter: `id=eq.${item.id}` },
+          () => {
+            initItemDetails(user);
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'bookings', filter: `item_id=eq.${item.id}` },
           () => {
             initItemDetails(user);
           }
@@ -793,7 +808,7 @@ async function initMyListings(user) {
   gridEl.innerHTML = renderSkeletonGrid(4);
 
   try {
-    const [statsRes, itemsRes] = await Promise.all([
+    const [statsRes, itemsRes, bookingsRes] = await Promise.all([
       supabase.rpc('get_owner_stats'),
       supabase
         .from('items')
@@ -801,10 +816,24 @@ async function initMyListings(user) {
         .eq('owner_id', user.id)
         .neq('status', 'Removed')
         .order('created_at', { ascending: false }),
+      supabase
+        .from('bookings')
+        .select('id, item_id, status, start_time, end_time, borrower:users!bookings_borrower_id_fkey(full_name, usn)')
+        .eq('owner_id', user.id)
+        .in('status', ['Confirmed', 'Active', 'Extension Requested', 'Return Requested'])
+        .gt('end_time', new Date().toISOString())
+        .order('start_time', { ascending: true }),
     ]);
 
     if (statsRes.error) throw statsRes.error;
     if (itemsRes.error) throw itemsRes.error;
+
+    const activeBookingByItem = new Map();
+    (bookingsRes.data || []).forEach((b) => {
+      if (!activeBookingByItem.has(Number(b.item_id))) {
+        activeBookingByItem.set(Number(b.item_id), b);
+      }
+    });
 
     const s = statsRes.data || {};
     statsEl.innerHTML = `
@@ -820,16 +849,28 @@ async function initMyListings(user) {
     }
 
     gridEl.innerHTML = items.map((item) => {
-      const isRentedOrUnavailable = ['Unavailable', 'Rented'].includes(item.status);
+      const activeBooking = activeBookingByItem.get(Number(item.id));
+      const effectiveStatus = (['Unavailable', 'Rented'].includes(item.status) || activeBooking)
+        ? 'Unavailable'
+        : item.status;
+      const isRentedOrUnavailable = effectiveStatus === 'Unavailable';
       return `
       <div class="card" data-item-id="${item.id}">
         <div class="item-card-media" style="border-radius:12px;margin-bottom:12px;">
           <img src="${escapeHtml(assetUrl(item.primary_image))}" alt="${escapeHtml(item.name)}" onerror="this.src='${PLACEHOLDER_IMG}'">
-          <span class="badge ${statusBadgeClass(item.status)} item-card-badge">${escapeHtml(formatAvailabilityLabel(item.status))}</span>
+          <span class="badge ${statusBadgeClass(effectiveStatus)} item-card-badge">${escapeHtml(formatAvailabilityLabel(effectiveStatus))}</span>
         </div>
         <h3>${escapeHtml(item.name)}</h3>
         <div class="text-price mt-2">${formatCurrency(item.price_per_day)} / day</div>
-        <div class="text-small text-muted mb-3">Deposit: ${formatCurrency(item.deposit_amount)}</div>
+        <div class="text-small text-muted mb-2">Deposit: ${formatCurrency(item.deposit_amount)}</div>
+        ${activeBooking ? `
+          <div class="text-small mb-3" style="padding:8px;border-radius:8px;background:var(--bg);border:1px solid var(--border);">
+            <div><strong>Current Booking:</strong> <span class="badge ${statusBadgeClass(activeBooking.status)}">${escapeHtml(activeBooking.status)}</span></div>
+            <div class="text-muted mt-1">Renter: ${escapeHtml(activeBooking.borrower?.full_name || 'Student')} (${escapeHtml(activeBooking.borrower?.usn || '')})</div>
+            <div class="text-muted">${escapeHtml(formatDateTime(activeBooking.start_time))} → ${escapeHtml(formatDateTime(activeBooking.end_time))}</div>
+            <a href="booking-details.html?id=${activeBooking.id}" class="text-small">View Booking →</a>
+          </div>
+        ` : '<div class="mb-3"></div>'}
         <div class="flex-gap">
           <a href="item-details.html?id=${item.id}" class="btn btn-secondary btn-sm">View</a>
           <button type="button" class="btn btn-secondary btn-sm edit-item-btn" data-id="${item.id}">Edit</button>
@@ -845,6 +886,18 @@ async function initMyListings(user) {
     }).join('');
 
     subscribeItemCardsRealtime();
+    if (!window._campusVendorBookingRealtime) {
+      window._campusVendorBookingRealtime = supabase
+        .channel(`vendor-bookings-${user.id}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'bookings', filter: `owner_id=eq.${user.id}` },
+          () => {
+            initMyListings(user);
+          }
+        )
+        .subscribe();
+    }
 
     gridEl.querySelectorAll('.edit-item-btn').forEach((btn) => {
       btn.addEventListener('click', () => {

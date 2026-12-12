@@ -537,7 +537,7 @@ export async function initStudentShell(activeKey, { requireAuth = true } = {}) {
           searchResults.innerHTML = valid.map((item) => `
             <a href="item-details.html?id=${encodeURIComponent(item.id)}" class="nav-search-item">
               <div>
-                <div class="nav-search-title">${escapeHtml(item.name)} <span class="badge ${statusBadgeClass(item.status)}" style="margin-left:6px;">${escapeHtml(formatAvailabilityLabel(item.status))}</span></div>
+                <div class="nav-search-title">${escapeHtml(item.name)}</div>
                 <div class="text-small text-muted">${escapeHtml(item.categories?.name || 'Item')}</div>
               </div>
               <span class="text-price">${formatCurrency(item.price_per_day)}/d</span>
@@ -679,17 +679,17 @@ export async function initStudentShell(activeKey, { requireAuth = true } = {}) {
 /**
  * Renders a reusable item product card HTML string.
  */
-export function renderItemCard(item) {
+export function renderItemCard(item, { showAvailabilityBadge = true } = {}) {
   const img = assetUrl(item.primary_image);
   const rating = Number(item.rating_avg || 0) > 0 ? Number(item.rating_avg).toFixed(1) : 'New';
-  const displayStatus = (item.status === 'Available' && item.has_pending_booking) ? 'Pending Booking' : item.status;
-  const badgeClass = statusBadgeClass(displayStatus);
-  const badgeLabel = formatAvailabilityLabel(displayStatus);
+  const badgeStatus = ['Unavailable', 'Rented'].includes(item.status) ? 'Unavailable' : 'Available';
+  const badgeClass = statusBadgeClass(badgeStatus);
+  const badgeLabel = formatAvailabilityLabel(badgeStatus);
   return `
     <a href="item-details.html?id=${encodeURIComponent(item.id)}" class="item-card" data-item-id="${escapeHtml(item.id)}">
       <div class="item-card-media">
         <img src="${escapeHtml(img)}" alt="${escapeHtml(item.name)}" loading="lazy" onerror="this.src='${PLACEHOLDER_IMG}'">
-        <span class="badge ${badgeClass} item-card-badge">${escapeHtml(badgeLabel)}</span>
+        ${showAvailabilityBadge ? `<span class="badge ${badgeClass} item-card-badge">${escapeHtml(badgeLabel)}</span>` : ''}
       </div>
       <div class="item-card-body">
         <div class="item-card-title">${escapeHtml(item.name)}</div>

@@ -102,7 +102,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 ${is_self ? '<a href="my-listings.html" class="btn btn-secondary btn-sm">Manage All</a>' : ''}
               </div>
               <div class="items-grid">
-                ${listings.length === 0 ? '<p class="text-small text-muted">No active listings.</p>' : listings.map(renderItemCard).join('')}
+                ${listings.length === 0 ? '<p class="text-small text-muted">No active listings.</p>' : listings.map((item) => renderItemCard(item, { showAvailabilityBadge: false })).join('')}
               </div>
             </div>
           </div>
