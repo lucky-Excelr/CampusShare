@@ -25,6 +25,12 @@ const ALLOWED_MIME_TO_EXT = {
   'image/png': 'png',
   'image/webp': 'webp',
 };
+const COLLEGE_ID_MIME_TO_EXT = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'application/pdf': 'pdf',
+};
 
 /**
  * Validates a product image file against the 100 KB limit and allowed image formats.
@@ -37,6 +43,21 @@ export function validateProductImageFile(file) {
   }
   if (file.size > MAX_PRODUCT_IMAGE_BYTES) {
     return 'Image size must not exceed 100 KB. Please select a smaller image.';
+  }
+  return null;
+}
+
+/**
+ * Validates a College ID file against the 2 MB (2,097,152 bytes) limit and JPG/JPEG/PNG/PDF formats.
+ * Returns an error message string if invalid, or null if valid.
+ */
+export function validateCollegeIdFile(file) {
+  if (!file) return 'No file selected.';
+  if (!COLLEGE_ID_MIME_TO_EXT[file.type]) {
+    return 'Only JPG, JPEG, PNG, and PDF files are allowed.';
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return 'File size must not exceed 2 MB.';
   }
   return null;
 }
@@ -106,11 +127,17 @@ export async function uploadImageToBucket(bucket, folder, file) {
       throw new Error('Image size must not exceed 100 KB. Please select a smaller image.');
     }
   } else if (file.size > MAX_UPLOAD_BYTES) {
-    throw new Error('Image size must be 2 MB or less.');
+    throw new Error('File size must not exceed 2 MB.');
   }
-  const ext = ALLOWED_MIME_TO_EXT[file.type];
+  const ext = bucket === 'id-cards'
+    ? (COLLEGE_ID_MIME_TO_EXT[file.type] || ALLOWED_MIME_TO_EXT[file.type])
+    : ALLOWED_MIME_TO_EXT[file.type];
   if (!ext) {
-    throw new Error('Only JPG, JPEG, PNG, and WEBP images are allowed.');
+    throw new Error(
+      bucket === 'id-cards'
+        ? 'Only JPG, JPEG, PNG, and PDF files are allowed.'
+        : 'Only JPG, JPEG, PNG, and WEBP images are allowed.'
+    );
   }
 
   const uniqueName = `${crypto.randomUUID()}.${ext}`;

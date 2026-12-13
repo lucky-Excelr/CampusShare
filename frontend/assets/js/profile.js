@@ -12,7 +12,7 @@ import {
   renderItemCard,
   uploadImageToBucket,
   getSignedStorageUrl,
-  validateProductImageFile,
+  validateCollegeIdFile,
 } from './api.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -71,11 +71,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                     ${idState.id_card_path ? '<p class="text-small text-muted">Loading College ID preview...</p>' : '<p class="text-small text-muted">No College ID image on file.</p>'}
                   </div>
                   ${idState.reupload_enabled ? `
-                    <p class="text-small text-muted mb-2">Upload JPG, JPEG, PNG, or WEBP (max 100 KB). Submitting sets status to Pending for admin verification.</p>
                     <form id="reupload-id-form">
                       <div class="form-group">
-                        <label class="form-label" for="reupload_id_card">Select College ID Card Image</label>
-                        <input class="input" type="file" id="reupload_id_card" name="id_card" accept="image/jpeg,image/png,image/webp" required>
+                        <label class="form-label" for="reupload_id_card">Select College ID File</label>
+                        <input class="input" type="file" id="reupload_id_card" name="id_card" accept="image/jpeg,image/png,application/pdf" required>
+                        <div class="text-small text-muted mt-1">Accepted formats: JPG, JPEG, PNG, PDF</div>
+                        <div class="text-small text-muted">Maximum file size: 2 MB</div>
                         <div id="reupload-id-error" class="field-error"></div>
                       </div>
                       <div id="reupload-id-preview" class="mb-3 hidden"></div>
@@ -161,7 +162,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           try {
             const signedUrl = await getSignedStorageUrl(idState.id_card_path, 180);
             if (signedUrl) {
-              curWrap.innerHTML = `<img src="${escapeHtml(signedUrl)}" alt="Your College ID" style="max-width:260px;max-height:150px;width:auto;height:auto;object-fit:contain;border-radius:10px;border:1px solid var(--border);display:block;">`;
+              if (idState.id_card_path.toLowerCase().endsWith('.pdf')) {
+                curWrap.innerHTML = `<a href="${escapeHtml(signedUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">View Uploaded College ID (PDF)</a>`;
+              } else {
+                curWrap.innerHTML = `<img src="${escapeHtml(signedUrl)}" alt="Your College ID" style="max-width:260px;max-height:150px;width:auto;height:auto;object-fit:contain;border-radius:10px;border:1px solid var(--border);display:block;">`;
+              }
             } else {
               curWrap.innerHTML = '<p class="text-small text-muted">College ID image unavailable.</p>';
             }
@@ -185,7 +190,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           }
           const file = fileInput.files?.[0];
           if (!file) return;
-          const valErr = validateProductImageFile(file);
+          const valErr = validateCollegeIdFile(file);
           if (valErr) {
             if (errEl) errEl.textContent = valErr;
             showToast(valErr, 'error');
@@ -193,8 +198,23 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
           }
           if (previewEl) {
-            const objUrl = URL.createObjectURL(file);
-            previewEl.innerHTML = `<div class="text-small text-muted mb-1">New ID Preview:</div><img src="${objUrl}" alt="New College ID Preview" style="max-width:260px;max-height:150px;width:auto;height:auto;object-fit:contain;border-radius:10px;border:1px solid var(--border);">`;
+            const sizeLabel = file.size >= 1024 * 1024
+              ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+              : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+            if (file.type === 'application/pdf') {
+              previewEl.innerHTML = `
+                <div class="flex-gap" style="padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--border);">
+                  <span class="badge badge-info">PDF</span>
+                  <span class="text-small"><strong>${escapeHtml(file.name)}</strong> (${sizeLabel})</span>
+                </div>
+              `;
+            } else {
+              const objUrl = URL.createObjectURL(file);
+              previewEl.innerHTML = `
+                <div class="text-small text-muted mb-1">${escapeHtml(file.name)} (${sizeLabel})</div>
+                <img src="${objUrl}" alt="New College ID Preview" style="max-width:260px;max-height:150px;width:auto;height:auto;object-fit:contain;border-radius:10px;border:1px solid var(--border);">
+              `;
+            }
             previewEl.classList.remove('hidden');
           }
         });
@@ -204,10 +224,10 @@ document.addEventListener('DOMContentLoaded', async () => {
           const btn = document.getElementById('reupload-id-btn');
           const file = reuploadForm.id_card.files?.[0];
           if (!file) {
-            showToast('Please select your college ID card image.', 'error');
+            showToast('Please select your college ID file.', 'error');
             return;
           }
-          const valErr = validateProductImageFile(file);
+          const valErr = validateCollegeIdFile(file);
           if (valErr) {
             if (errEl) errEl.textContent = valErr;
             showToast(valErr, 'error');
