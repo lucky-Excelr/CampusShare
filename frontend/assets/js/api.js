@@ -607,10 +607,13 @@ export async function initStudentShell(activeKey, { requireAuth = true } = {}) {
     }, { passive: true });
   }
 
-  if (!requireAuth) return null;
+  if (!requireAuth) {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) return null;
+  }
 
   const sessionData = await getSessionProfile({
-    redirectTo: `${APP_BASE}/frontend/pages/login.html`,
+    redirectTo: requireAuth ? `${APP_BASE}/frontend/pages/login.html` : null,
   });
   if (!sessionData) return null;
 
@@ -682,7 +685,8 @@ export async function initStudentShell(activeKey, { requireAuth = true } = {}) {
 export function renderItemCard(item, { showAvailabilityBadge = true } = {}) {
   const img = assetUrl(item.primary_image);
   const rating = Number(item.rating_avg || 0) > 0 ? Number(item.rating_avg).toFixed(1) : 'New';
-  const badgeStatus = ['Unavailable', 'Rented'].includes(item.status) ? 'Unavailable' : 'Available';
+  const isUnavailable = ['Unavailable', 'Rented'].includes(item.status);
+  const badgeStatus = isUnavailable ? 'Unavailable' : 'Available';
   const badgeClass = statusBadgeClass(badgeStatus);
   const badgeLabel = formatAvailabilityLabel(badgeStatus);
   return `
@@ -696,6 +700,7 @@ export function renderItemCard(item, { showAvailabilityBadge = true } = {}) {
         <div class="item-card-meta">${escapeHtml(item.category_name || 'Item')} · ★ ${rating}</div>
         <div class="item-card-price">${formatCurrency(item.price_per_day)} / day</div>
         <div class="item-card-deposit">Deposit ${formatCurrency(item.deposit_amount)}</div>
+        ${showAvailabilityBadge && isUnavailable ? '<div class="text-small" style="color:var(--error);font-weight:500;">Currently unavailable</div>' : ''}
       </div>
     </a>
   `;

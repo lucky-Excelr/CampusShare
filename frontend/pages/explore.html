@@ -20,44 +20,83 @@
       <a href="list-item.html" class="btn btn-accent">+ List Your Item</a>
     </div>
 
-    <div class="card mb-4">
-      <form id="explore-filter-form">
-        <div class="search-bar mb-3">
+    <div class="explore-toolbar">
+      <div class="explore-search-row">
+        <div class="search-bar">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
           <input type="search" id="explore-q" name="q" aria-label="Search items" placeholder="Search Arduino, calculator, drill...">
         </div>
+        <button type="button" id="explore-filter-toggle-btn" class="explore-filter-btn" aria-expanded="false" aria-controls="explore-filter-panel" title="Filter & Sort">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/>
+            <line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/>
+            <line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/>
+            <line x1="14" y1="2" x2="14" y2="6"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/>
+          </svg>
+          <span>Filters</span>
+          <span id="explore-filter-badge" class="explore-filter-badge hidden">0</span>
+        </button>
+      </div>
 
-        <div id="explore-categories" class="category-strip mb-3"></div>
+      <div id="explore-filter-backdrop" class="explore-filter-backdrop hidden"></div>
+      <div id="explore-filter-panel" class="explore-filter-panel hidden" role="dialog" aria-label="Filter items">
+        <form id="explore-filter-form" novalidate>
+          <div class="flex-between mb-3">
+            <h2 style="margin:0;font-size:17px;">Filter &amp; Sort</h2>
+            <button type="button" id="explore-filter-close-btn" class="btn btn-secondary btn-sm" aria-label="Close filters">✕</button>
+          </div>
 
-        <div class="form-row form-row-3">
-          <div class="form-group" style="margin-bottom:0;">
-            <label class="form-label" for="min_price">Min Price / day (₹)</label>
-            <input class="input" type="number" id="min_price" name="min_price" min="0" placeholder="0">
+          <div class="form-group">
+            <label class="form-label">Category</label>
+            <div id="explore-categories" class="category-strip"></div>
           </div>
-          <div class="form-group" style="margin-bottom:0;">
-            <label class="form-label" for="max_price">Max Price / day (₹)</label>
-            <input class="input" type="number" id="max_price" name="max_price" min="0" placeholder="500">
-          </div>
-          <div class="form-group" style="margin-bottom:0;">
-            <label class="form-label" for="sort">Sort By</label>
-            <select class="select" id="sort" name="sort">
-              <option value="newest">Newest First</option>
-              <option value="price_asc">Price: Low to High</option>
-              <option value="price_desc">Price: High to Low</option>
-              <option value="popular">Most Popular</option>
-            </select>
-          </div>
-        </div>
 
-        <div class="flex-gap mt-3">
-          <button type="submit" class="btn btn-primary btn-sm">Apply Filters</button>
-          <button type="button" id="reset-filters-btn" class="btn btn-secondary btn-sm">Reset</button>
-        </div>
-      </form>
+          <div class="form-row form-row-2">
+            <div class="form-group">
+              <label class="form-label" for="min_price">Min Price / day (₹)</label>
+              <input class="input" type="number" id="min_price" name="min_price" min="0" step="1" placeholder="0">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="max_price">Max Price / day (₹)</label>
+              <input class="input" type="number" id="max_price" name="max_price" min="0" step="1" placeholder="500">
+            </div>
+          </div>
+          <div id="explore-filter-error" class="text-small mb-3" style="color:var(--error);"></div>
+
+          <div class="form-row form-row-2">
+            <div class="form-group">
+              <label class="form-label" for="sort">Sort By</label>
+              <select class="select" id="sort" name="sort">
+                <option value="popular" selected>Most Popular</option>
+                <option value="price_asc">Price: Low to High</option>
+                <option value="price_desc">Price: High to Low</option>
+                <option value="newest">Newest First</option>
+                <option value="oldest">Oldest First</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="availability_filter">Availability</label>
+              <select class="select" id="availability_filter" name="availability">
+                <option value="all" selected>All Items</option>
+                <option value="available">Available Only</option>
+                <option value="unavailable">Unavailable Only</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex-between mt-3" style="padding-top:12px;border-top:1px solid var(--border);">
+            <button type="button" id="reset-filters-btn" class="btn btn-secondary btn-sm">Reset</button>
+            <button type="submit" class="btn btn-primary btn-sm">Apply Filters</button>
+          </div>
+        </form>
+      </div>
     </div>
 
+    <div class="explore-results-meta">
+      <span id="explore-results-count" class="text-small text-muted"></span>
+    </div>
     <div id="explore-results" class="items-grid"></div>
   </main>
 
