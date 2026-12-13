@@ -503,25 +503,25 @@ async function initAdminStudentIds() {
   const summaryEl = document.getElementById('student-ids-summary');
   const searchInput = document.getElementById('student-id-search');
   const statusFilter = document.getElementById('student-id-status-filter');
-  const signedUrlCache = new Map();
+  const refreshBtn = document.getElementById('student-id-refresh-btn');
   let allStudents = [];
 
-  const initialStatus = new URLSearchParams(window.location.search).get('status');
-  if (initialStatus && ['All', 'Pending', 'Verified', 'Rejected'].includes(initialStatus)) {
-    statusFilter.value = initialStatus;
-  }
-
-  const formatStatusLabel = (status) => {
-    if (status === 'Verified') return 'Approved';
-    return status || 'Pending';
+  const getDisplayState = (s) => {
+    if (!s.id_card_path) {
+      return { key: 'Awaiting', label: 'Awaiting ID Upload', badge: 'badge-neutral' };
+    }
+    if (s.review_status === 'Verified') {
+      return { key: 'Verified', label: 'Approved', badge: 'badge-success' };
+    }
+    if (s.review_status === 'Rejected') {
+      return { key: 'Rejected', label: 'Rejected', badge: 'badge-error' };
+    }
+    return { key: 'Pending', label: 'Pending Review', badge: 'badge-warning' };
   };
 
   const resolveSignedUrl = async (path) => {
     if (!path) return null;
-    if (signedUrlCache.has(path)) return signedUrlCache.get(path);
-    const url = await getSignedStorageUrl(path, 300);
-    if (url) signedUrlCache.set(path, url);
-    return url;
+    return getSignedStorageUrl(path, 300);
   };
 
   const openStudentModal = async (student) => {
@@ -531,7 +531,8 @@ async function initAdminStudentIds() {
     const modal = document.createElement('div');
     modal.id = 'student-id-modal';
     modal.className = 'modal-backdrop';
-    const displayStatus = formatStatusLabel(student.review_status);
+    const st = getDisplayState(student);
+    const isPdf = (student.id_card_path || '').toLowerCase().endsWith('.pdf');
 
     modal.innerHTML = `
       <div class="modal-card" style="max-width:680px;">
@@ -543,20 +544,19 @@ async function initAdminStudentIds() {
           <button type="button" id="close-student-id-modal" class="btn btn-secondary btn-sm">Close</button>
         </div>
         <div class="student-id-details mb-3" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));padding:10px;border-radius:10px;background:var(--bg);border:1px solid var(--border);">
-          <div class="student-id-row"><span class="student-id-label">Status:</span><span class="badge ${statusBadgeClass(student.review_status)}">${escapeHtml(displayStatus)}</span></div>
+          <div class="student-id-row"><span class="student-id-label">Status:</span><span class="badge ${st.badge}">${escapeHtml(st.label)}</span></div>
           <div class="student-id-row"><span class="student-id-label">Course:</span><span class="student-id-val">${escapeHtml(student.department || '—')} · Sem ${student.semester || '—'}</span></div>
           <div class="student-id-row"><span class="student-id-label">USN:</span><span class="student-id-val">${escapeHtml(student.usn)}</span></div>
-          <div class="student-id-row"><span class="student-id-label">Blood Group:</span><span class="student-id-val">${escapeHtml(student.blood_group || '—')}</span></div>
-          <div class="student-id-row"><span class="student-id-label">College:</span><span class="student-id-val">${escapeHtml(student.college_name || 'S.G. Balekundri Institute of Technology')}</span></div>
-          <div class="student-id-row"><span class="student-id-label">Website:</span><span class="student-id-val">${escapeHtml(student.college_website || 'sgbit.edu.in')}</span></div>
           <div class="student-id-row"><span class="student-id-label">Email:</span><span class="student-id-val" title="${escapeHtml(student.email)}">${escapeHtml(student.email)}</span></div>
+          ${student.created_at ? `<div class="student-id-row"><span class="student-id-label">Submitted:</span><span class="student-id-val">${escapeHtml(formatDateTime(student.created_at))}</span></div>` : ''}
           ${student.reviewed_at ? `<div class="student-id-row"><span class="student-id-label">Reviewed:</span><span class="student-id-val">${escapeHtml(formatDateTime(student.reviewed_at))}</span></div>` : ''}
         </div>
         <div id="student-id-modal-media" class="mb-3" style="text-align:center;">
-          ${student.id_card_path ? '<p class="text-small text-muted">Loading full-size ID card...</p>' : '<div class="empty-state"><p>No ID card uploaded by this student.</p></div>'}
+          ${student.id_card_path ? '<p class="text-small text-muted">Loading College ID...</p>' : '<div class="empty-state"><p>Awaiting ID Upload — student has not submitted a new College ID yet.</p></div>'}
         </div>
         <div class="flex-gap">
-          ${student.id_card_path ? '<button type="button" id="modal-open-original-btn" class="btn btn-primary btn-sm">Open Original Image</button>' : ''}
+          ${student.id_card_path ? '<button type="button" id="modal-open-original-btn" class="btn btn-primary btn-sm">Open Original</button>' : ''}
+          ${student.id_card_path ? `<button type="button" id="modal-approve-btn" class="btn btn-primary btn-sm">Approve</button><button type="button" id="modal-reject-btn" class="btn btn-danger btn-sm">Reject</button>` : ''}
           <button type="button" id="modal-close-btn" class="btn btn-secondary btn-sm">Close</button>
         </div>
       </div>
@@ -575,12 +575,16 @@ async function initAdminStudentIds() {
       const openBtn = modal.querySelector('#modal-open-original-btn');
       try {
         const url = await resolveSignedUrl(student.id_card_path);
-        if (!url) throw new Error('ID card not found in storage.');
-        mediaBox.innerHTML = `<img src="${escapeHtml(url)}" alt="ID card for ${escapeHtml(student.full_name)}" style="max-width:100%;max-height:440px;width:auto;height:auto;border-radius:10px;object-fit:contain;border:1px solid var(--border);">`;
+        if (!url) throw new Error('ID file not found in storage.');
+        if (isPdf) {
+          mediaBox.innerHTML = `<div class="empty-state"><span class="badge badge-info mb-2">PDF Document</span><p class="text-small text-muted">Click "Open Original" to view the student's PDF College ID.</p></div>`;
+        } else {
+          mediaBox.innerHTML = `<img src="${escapeHtml(url)}" alt="ID card for ${escapeHtml(student.full_name)}" style="max-width:100%;max-height:440px;width:auto;height:auto;border-radius:10px;object-fit:contain;border:1px solid var(--border);">`;
+        }
         openBtn.addEventListener('click', async () => {
           try {
             const freshUrl = await getSignedStorageUrl(student.id_card_path, 300);
-            if (!freshUrl) throw new Error('ID card not found in storage.');
+            if (!freshUrl) throw new Error('ID file not found in storage.');
             window.open(freshUrl, '_blank', 'noopener,noreferrer');
           } catch (err) {
             showToast(err.message, 'error');
@@ -589,6 +593,27 @@ async function initAdminStudentIds() {
       } catch (err) {
         mediaBox.innerHTML = `<div class="error-state"><p>${escapeHtml(err.message)}</p></div>`;
       }
+
+      const handleDecision = async (action) => {
+        const notes = action === 'Rejected'
+          ? (prompt('Reason for rejection:') || 'Invalid College ID')
+          : 'Verified by campus admin.';
+        try {
+          const { error: vErr } = await supabase.rpc('admin_verify_student', {
+            p_user_id: Number(student.user_id),
+            p_action: action,
+            p_admin_notes: notes,
+          });
+          if (vErr) throw vErr;
+          showToast(`Student ${action === 'Verified' ? 'Approved' : 'Rejected'}.`);
+          close();
+          await loadAll();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      };
+      modal.querySelector('#modal-approve-btn')?.addEventListener('click', () => handleDecision('Verified'));
+      modal.querySelector('#modal-reject-btn')?.addEventListener('click', () => handleDecision('Rejected'));
     }
   };
 
@@ -597,7 +622,8 @@ async function initAdminStudentIds() {
     const status = statusFilter.value;
 
     const filtered = allStudents.filter((s) => {
-      const matchesStatus = status === 'All' || s.review_status === status;
+      const st = getDisplayState(s);
+      const matchesStatus = status === 'All' || st.key === status;
       const matchesQuery = !q ||
         (s.full_name || '').toLowerCase().includes(q) ||
         (s.usn || '').toLowerCase().includes(q);
@@ -612,29 +638,25 @@ async function initAdminStudentIds() {
     }
 
     grid.innerHTML = filtered.map((s) => {
-      const displayStatus = formatStatusLabel(s.review_status);
+      const st = getDisplayState(s);
       const course = `${s.department || '—'} · Sem ${s.semester || '—'}`;
-      const collegeName = s.college_name || 'S.G. Balekundri Institute of Technology';
-      const collegeWebsite = s.college_website || 'sgbit.edu.in';
-      const bloodGroup = s.blood_group || '—';
+      const isPdf = (s.id_card_path || '').toLowerCase().endsWith('.pdf');
       return `
         <article class="student-id-card">
-          <div class="student-id-thumb-wrap" data-user-id="${s.user_id}" title="Click to view full size">
+          <div class="student-id-thumb-wrap" data-user-id="${s.user_id}" title="${s.id_card_path ? 'Click to view full size' : 'Awaiting ID Upload'}">
             ${s.id_card_path
-              ? `<img class="student-id-thumb" data-path="${escapeHtml(s.id_card_path)}" data-user-id="${s.user_id}" alt="ID Card of ${escapeHtml(s.full_name)}">
-                 <span class="student-id-zoom-hint">View Full Size</span>`
-              : '<span class="text-small text-muted">No ID Card Uploaded</span>'}
+              ? (isPdf
+                  ? '<span class="badge badge-info">PDF ID Document</span><span class="student-id-zoom-hint">View Full Size</span>'
+                  : `<img class="student-id-thumb" data-path="${escapeHtml(s.id_card_path)}" data-user-id="${s.user_id}" alt="ID Card of ${escapeHtml(s.full_name)}"><span class="student-id-zoom-hint">View Full Size</span>`)
+              : '<span class="text-small text-muted">Awaiting ID Upload</span>'}
           </div>
           <div class="student-id-header">
             <h3 class="student-id-name" title="${escapeHtml(s.full_name)}">${escapeHtml(s.full_name)}</h3>
-            <span class="badge ${statusBadgeClass(s.review_status)}">${escapeHtml(displayStatus)}</span>
+            <span class="badge ${st.badge}">${escapeHtml(st.label)}</span>
           </div>
           <div class="student-id-details">
             <div class="student-id-row"><span class="student-id-label">USN:</span><span class="student-id-val">${escapeHtml(s.usn)}</span></div>
             <div class="student-id-row"><span class="student-id-label">Course:</span><span class="student-id-val" title="${escapeHtml(course)}">${escapeHtml(course)}</span></div>
-            <div class="student-id-row"><span class="student-id-label">Blood:</span><span class="student-id-val">${escapeHtml(bloodGroup)}</span></div>
-            <div class="student-id-row"><span class="student-id-label">College:</span><span class="student-id-val" title="${escapeHtml(collegeName)}">${escapeHtml(collegeName)}</span></div>
-            <div class="student-id-row"><span class="student-id-label">Website:</span><span class="student-id-val">${escapeHtml(collegeWebsite)}</span></div>
             <div class="student-id-row"><span class="student-id-label">Email:</span><span class="student-id-val" title="${escapeHtml(s.email)}">${escapeHtml(s.email)}</span></div>
           </div>
           <div class="student-id-actions">
@@ -672,7 +694,7 @@ async function initAdminStudentIds() {
       btn.addEventListener('click', async () => {
         try {
           const url = await getSignedStorageUrl(btn.dataset.path, 300);
-          if (!url) throw new Error('ID card not found in storage.');
+          if (!url) throw new Error('ID file not found in storage.');
           window.open(url, '_blank', 'noopener,noreferrer');
         } catch (err) {
           showToast(err.message, 'error');
@@ -681,20 +703,29 @@ async function initAdminStudentIds() {
     });
   };
 
-  try {
-    grid.innerHTML = '<div class="card" style="grid-column:1/-1;"><p class="text-muted">Loading student ID records...</p></div>';
-    const { data, error } = await supabase.rpc('admin_list_verifications', {
-      p_status: 'All',
-    });
-    if (error) throw error;
-    allStudents = data?.verifications || [];
-    await renderGrid();
-  } catch (err) {
-    grid.innerHTML = `<div class="error-state" style="grid-column:1/-1;"><p>${escapeHtml(err.message)}</p></div>`;
+  const loadAll = async () => {
+    try {
+      grid.innerHTML = '<div class="card" style="grid-column:1/-1;"><p class="text-muted">Loading student ID records...</p></div>';
+      const { data, error } = await supabase.rpc('admin_list_verifications', {
+        p_status: 'All',
+      });
+      if (error) throw error;
+      allStudents = data?.verifications || [];
+      await renderGrid();
+    } catch (err) {
+      grid.innerHTML = `<div class="error-state" style="grid-column:1/-1;"><p>${escapeHtml(err.message)}</p></div>`;
+    }
+  };
+
+  const initialStatus = new URLSearchParams(window.location.search).get('status');
+  if (initialStatus && ['All', 'Awaiting', 'Pending', 'Verified', 'Rejected'].includes(initialStatus)) {
+    statusFilter.value = initialStatus;
   }
 
   searchInput.addEventListener('input', renderGrid);
   statusFilter.addEventListener('change', renderGrid);
+  refreshBtn?.addEventListener('click', loadAll);
+  await loadAll();
 }
 
 async function initAdminUsers() {

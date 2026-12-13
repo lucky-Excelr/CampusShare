@@ -22,10 +22,12 @@
           <input class="input" type="search" id="student-id-search" placeholder="Search by student name or USN..." style="flex:1;min-width:160px;">
           <select class="select" id="student-id-status-filter" style="width:auto;">
             <option value="All">All Statuses</option>
-            <option value="Pending">Pending</option>
+            <option value="Awaiting">Awaiting ID Upload</option>
+            <option value="Pending">Pending Review</option>
             <option value="Verified">Approved</option>
             <option value="Rejected">Rejected</option>
           </select>
+          <button type="button" id="student-id-refresh-btn" class="btn btn-secondary btn-sm">Refresh</button>
         </div>
       </div>
 
