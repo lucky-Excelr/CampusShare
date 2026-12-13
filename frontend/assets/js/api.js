@@ -214,7 +214,7 @@ export function statusBadgeClass(status) {
   if (['open', 'active', 'refunded', 'return requested'].includes(s)) {
     return 'badge-info';
   }
-  if (['rejected', 'cancelled', 'expired', 'removed', 'failed', 'closed', 'refund disputed'].includes(s)) {
+  if (['rejected', 'reupload_required', 'cancelled', 'expired', 'removed', 'failed', 'closed', 'refund disputed'].includes(s)) {
     return 'badge-error';
   }
   return 'badge-neutral';

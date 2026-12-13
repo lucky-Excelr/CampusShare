@@ -504,17 +504,19 @@ async function initAdminStudentIds() {
   const searchInput = document.getElementById('student-id-search');
   const statusFilter = document.getElementById('student-id-status-filter');
   const refreshBtn = document.getElementById('student-id-refresh-btn');
+  const historyBtn = document.getElementById('student-id-history-btn');
   let allStudents = [];
 
   const getDisplayState = (s) => {
+    const status = s.review_status || s.verification_status;
+    if (status === 'Verified') {
+      return { key: 'Verified', label: 'Verified', badge: 'badge-success' };
+    }
+    if (status === 'Rejected' || status === 'reupload_required') {
+      return { key: 'Rejected', label: 'Re-Upload Required', badge: 'badge-error' };
+    }
     if (!s.id_card_path) {
       return { key: 'Awaiting', label: 'Awaiting ID Upload', badge: 'badge-neutral' };
-    }
-    if (s.review_status === 'Verified') {
-      return { key: 'Verified', label: 'Approved', badge: 'badge-success' };
-    }
-    if (s.review_status === 'Rejected') {
-      return { key: 'Rejected', label: 'Rejected', badge: 'badge-error' };
     }
     return { key: 'Pending', label: 'Pending Review', badge: 'badge-warning' };
   };
@@ -522,6 +524,223 @@ async function initAdminStudentIds() {
   const resolveSignedUrl = async (path) => {
     if (!path) return null;
     return getSignedStorageUrl(path, 300);
+  };
+
+  const deleteStorageObjectIfPresent = async (storedPath, studentUserId) => {
+    if (!storedPath) return;
+    const clean = String(storedPath).replace(/^\/+/, '');
+    if (!clean.startsWith('id-cards/')) return;
+
+    const { data: fnData, error: fnErr } = await supabase.functions.invoke('delete-student-id-object', {
+      body: {
+        user_id: Number(studentUserId),
+        id_card_path: clean,
+      },
+    });
+    if (fnErr) {
+      let msg = fnErr.message || 'Storage deletion failed.';
+      if (fnErr.context && typeof fnErr.context.json === 'function') {
+        const errBody = await fnErr.context.json().catch(() => null);
+        if (errBody?.error) msg = errBody.error;
+      }
+      throw new Error(msg);
+    }
+    if (fnData?.error) {
+      throw new Error(fnData.error);
+    }
+  };
+
+  const openReasonDialog = ({ title, warningText, confirmLabel, confirmClass, defaultReason = '', onConfirm }) => {
+    const existing = document.getElementById('admin-reason-modal');
+    if (existing) existing.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'admin-reason-modal';
+    modal.className = 'modal-backdrop';
+    modal.innerHTML = `
+      <div class="modal-card" style="max-width:460px;">
+        <div class="flex-between mb-3">
+          <h3 style="margin:0;">${escapeHtml(title)}</h3>
+          <button type="button" id="close-reason-modal" class="btn btn-secondary btn-sm">✕</button>
+        </div>
+        ${warningText ? `<div class="alert alert-error mb-3">${escapeHtml(warningText)}</div>` : ''}
+        <form id="admin-reason-form">
+          <div class="form-group">
+            <label class="form-label" for="admin-reason-input">Reason</label>
+            <textarea class="textarea" id="admin-reason-input" rows="3" placeholder="Enter reason for the student..." required>${escapeHtml(defaultReason)}</textarea>
+          </div>
+          <div id="admin-reason-error" class="alert alert-error mb-3 hidden"></div>
+          <div class="flex-gap">
+            <button type="submit" id="confirm-reason-btn" class="btn ${confirmClass} btn-sm">${escapeHtml(confirmLabel)}</button>
+            <button type="button" id="cancel-reason-btn" class="btn btn-secondary btn-sm">Cancel</button>
+          </div>
+        </form>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const close = () => modal.remove();
+    modal.querySelector('#close-reason-modal').addEventListener('click', close);
+    modal.querySelector('#cancel-reason-btn').addEventListener('click', close);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) close();
+    });
+
+    modal.querySelector('#admin-reason-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const btn = modal.querySelector('#confirm-reason-btn');
+      const errBox = modal.querySelector('#admin-reason-error');
+      const reason = modal.querySelector('#admin-reason-input').value.trim();
+      if (reason.length < 3) {
+        errBox.textContent = 'Please enter a brief reason (at least 3 characters).';
+        errBox.classList.remove('hidden');
+        showToast('Please enter a brief reason (at least 3 characters).', 'error');
+        return;
+      }
+      errBox.classList.add('hidden');
+      errBox.textContent = '';
+      setButtonLoading(btn, true, 'Processing...');
+      try {
+        await onConfirm(reason);
+        close();
+      } catch (err) {
+        const msg = err?.message || 'Operation failed.';
+        errBox.textContent = msg;
+        errBox.classList.remove('hidden');
+        showToast(msg, 'error');
+      } finally {
+        setButtonLoading(btn, false);
+      }
+    });
+  };
+
+  const handleApprove = async (student, onDone) => {
+    try {
+      const { data: res, error } = await supabase.rpc('admin_verify_student', {
+        p_user_id: Number(student.user_id),
+        p_action: 'Verified',
+        p_admin_notes: 'Verified by campus admin.',
+      });
+      if (error) throw error;
+      showToast(res?.message || 'Student College ID verified.');
+      if (onDone) onDone();
+      await loadAll();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleRejectOrReupload = (student, onDone) => {
+    openReasonDialog({
+      title: `Reject / Request Re-Upload — ${student.full_name}`,
+      warningText: 'The student will be notified in their Profile section to upload a replacement College ID.',
+      confirmLabel: 'Reject & Request Re-Upload',
+      confirmClass: 'btn-danger',
+      defaultReason: 'Blurry or invalid College ID. Please upload a clear photo or PDF.',
+      onConfirm: async (reason) => {
+        const { data: res, error } = await supabase.rpc('admin_verify_student', {
+          p_user_id: Number(student.user_id),
+          p_action: 'Re-Upload Requested',
+          p_admin_notes: reason,
+        });
+        if (error) throw error;
+        showToast(res?.message || 'Re-upload requested and student notified.');
+        if (onDone) onDone();
+        await loadAll();
+      },
+    });
+  };
+
+  const handleDeleteIdImage = (student, onDone) => {
+    openReasonDialog({
+      title: `Delete ID Image — ${student.full_name}`,
+      warningText: "The student's College ID image will be permanently deleted from storage.",
+      confirmLabel: 'Permanently Delete ID Image',
+      confirmClass: 'btn-danger',
+      defaultReason: 'Old College ID removed. Please upload a new College ID from your Profile.',
+      onConfirm: async (reason) => {
+        const { data: res, error } = await supabase.rpc('admin_delete_student_id_image', {
+          p_reason: reason,
+          p_user_id: Number(student.user_id),
+        });
+        if (error) {
+          const raw = error.message || '';
+          if (error.code === 'PGRST202' || raw.includes('Could not find the function')) {
+            throw new Error('Delete function is unavailable in Supabase schema cache. Please reload schema and try again.');
+          }
+          if (error.code === '42501' || raw.toLowerCase().includes('admin access required')) {
+            throw new Error('Permission denied: Only authorized admins can delete student ID images.');
+          }
+          if (raw.toLowerCase().includes('verification record not found')) {
+            throw new Error('Missing student verification record for this student.');
+          }
+          throw new Error(`Database update failed: ${raw}`);
+        }
+        const pathToDelete = res?.old_id_card_path || student.id_card_path;
+        if (pathToDelete) {
+          await deleteStorageObjectIfPresent(pathToDelete, student.user_id);
+        }
+        showToast(res?.message || 'College ID image permanently deleted.');
+        if (onDone) onDone();
+        await loadAll();
+      },
+    });
+  };
+
+  const openAuditHistoryModal = async () => {
+    const existing = document.getElementById('student-id-history-modal');
+    if (existing) existing.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'student-id-history-modal';
+    modal.className = 'modal-backdrop';
+    modal.innerHTML = `
+      <div class="modal-card" style="max-width:760px;">
+        <div class="flex-between mb-3">
+          <h2 style="margin:0;">Verification Audit History</h2>
+          <button type="button" id="close-history-modal" class="btn btn-secondary btn-sm">Close</button>
+        </div>
+        <div id="history-modal-body"><p class="text-small text-muted">Loading audit logs...</p></div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    const close = () => modal.remove();
+    modal.querySelector('#close-history-modal').addEventListener('click', close);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) close();
+    });
+
+    try {
+      const { data, error } = await supabase.rpc('admin_list_verification_history', { p_user_id: null });
+      if (error) throw error;
+      const logs = data?.logs || [];
+      const body = modal.querySelector('#history-modal-body');
+      if (logs.length === 0) {
+        body.innerHTML = '<p class="text-small text-muted">No verification audit logs yet.</p>';
+        return;
+      }
+      body.innerHTML = `
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Time</th><th>Student</th><th>Action</th><th>Status Change</th><th>Admin</th><th>Reason</th></tr></thead>
+            <tbody>
+              ${logs.map((l) => `
+                <tr>
+                  <td class="text-small">${escapeHtml(formatDateTime(l.created_at))}</td>
+                  <td><strong>${escapeHtml(l.student_name)}</strong><div class="text-small text-muted">${escapeHtml(l.student_usn)}</div></td>
+                  <td><span class="badge badge-neutral">${escapeHtml(l.action)}</span></td>
+                  <td class="text-small">${escapeHtml(l.previous_status || '—')} → ${escapeHtml(l.new_status || '—')}</td>
+                  <td class="text-small">${escapeHtml(l.admin_name || 'Student')}</td>
+                  <td class="text-small" style="white-space:normal;min-width:160px;">${escapeHtml(l.reason || '—')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    } catch (err) {
+      modal.querySelector('#history-modal-body').innerHTML = `<div class="error-state"><p>${escapeHtml(err.message)}</p></div>`;
+    }
   };
 
   const openStudentModal = async (student) => {
@@ -533,6 +752,7 @@ async function initAdminStudentIds() {
     modal.className = 'modal-backdrop';
     const st = getDisplayState(student);
     const isPdf = (student.id_card_path || '').toLowerCase().endsWith('.pdf');
+    const collegeName = student.college_name || 'S.G. Balekundri Institute of Technology';
 
     modal.innerHTML = `
       <div class="modal-card" style="max-width:680px;">
@@ -547,16 +767,20 @@ async function initAdminStudentIds() {
           <div class="student-id-row"><span class="student-id-label">Status:</span><span class="badge ${st.badge}">${escapeHtml(st.label)}</span></div>
           <div class="student-id-row"><span class="student-id-label">Course:</span><span class="student-id-val">${escapeHtml(student.department || '—')} · Sem ${student.semester || '—'}</span></div>
           <div class="student-id-row"><span class="student-id-label">USN:</span><span class="student-id-val">${escapeHtml(student.usn)}</span></div>
+          <div class="student-id-row"><span class="student-id-label">College:</span><span class="student-id-val">${escapeHtml(collegeName)}</span></div>
           <div class="student-id-row"><span class="student-id-label">Email:</span><span class="student-id-val" title="${escapeHtml(student.email)}">${escapeHtml(student.email)}</span></div>
           ${student.created_at ? `<div class="student-id-row"><span class="student-id-label">Submitted:</span><span class="student-id-val">${escapeHtml(formatDateTime(student.created_at))}</span></div>` : ''}
           ${student.reviewed_at ? `<div class="student-id-row"><span class="student-id-label">Reviewed:</span><span class="student-id-val">${escapeHtml(formatDateTime(student.reviewed_at))}</span></div>` : ''}
         </div>
+        ${student.admin_notes ? `<div class="alert alert-warning mb-3"><strong>Admin Note:</strong> ${escapeHtml(student.admin_notes)}</div>` : ''}
         <div id="student-id-modal-media" class="mb-3" style="text-align:center;">
-          ${student.id_card_path ? '<p class="text-small text-muted">Loading College ID...</p>' : '<div class="empty-state"><p>Awaiting ID Upload — student has not submitted a new College ID yet.</p></div>'}
+          ${student.id_card_path ? '<p class="text-small text-muted">Loading College ID...</p>' : `<div class="empty-state"><p>${st.key === 'Rejected' ? 'ID Upload Required — student must upload a new College ID.' : 'Awaiting ID Upload — student has not submitted a new College ID yet.'}</p></div>`}
         </div>
         <div class="flex-gap">
-          ${student.id_card_path ? '<button type="button" id="modal-open-original-btn" class="btn btn-primary btn-sm">Open Original</button>' : ''}
-          ${student.id_card_path ? `<button type="button" id="modal-approve-btn" class="btn btn-primary btn-sm">Approve</button><button type="button" id="modal-reject-btn" class="btn btn-danger btn-sm">Reject</button>` : ''}
+          ${student.id_card_path ? '<button type="button" id="modal-open-original-btn" class="btn btn-secondary btn-sm">Open Original</button>' : ''}
+          ${student.id_card_path ? '<button type="button" id="modal-approve-btn" class="btn btn-primary btn-sm">Approve</button>' : ''}
+          <button type="button" id="modal-reject-btn" class="btn btn-secondary btn-sm">Reject / Re-Upload</button>
+          ${student.id_card_path ? '<button type="button" id="modal-delete-id-btn" class="btn btn-danger btn-sm">Delete ID Image</button>' : ''}
           <button type="button" id="modal-close-btn" class="btn btn-secondary btn-sm">Close</button>
         </div>
       </div>
@@ -593,28 +817,11 @@ async function initAdminStudentIds() {
       } catch (err) {
         mediaBox.innerHTML = `<div class="error-state"><p>${escapeHtml(err.message)}</p></div>`;
       }
-
-      const handleDecision = async (action) => {
-        const notes = action === 'Rejected'
-          ? (prompt('Reason for rejection:') || 'Invalid College ID')
-          : 'Verified by campus admin.';
-        try {
-          const { error: vErr } = await supabase.rpc('admin_verify_student', {
-            p_user_id: Number(student.user_id),
-            p_action: action,
-            p_admin_notes: notes,
-          });
-          if (vErr) throw vErr;
-          showToast(`Student ${action === 'Verified' ? 'Approved' : 'Rejected'}.`);
-          close();
-          await loadAll();
-        } catch (err) {
-          showToast(err.message, 'error');
-        }
-      };
-      modal.querySelector('#modal-approve-btn')?.addEventListener('click', () => handleDecision('Verified'));
-      modal.querySelector('#modal-reject-btn')?.addEventListener('click', () => handleDecision('Rejected'));
     }
+
+    modal.querySelector('#modal-approve-btn')?.addEventListener('click', () => handleApprove(student, close));
+    modal.querySelector('#modal-reject-btn')?.addEventListener('click', () => handleRejectOrReupload(student, close));
+    modal.querySelector('#modal-delete-id-btn')?.addEventListener('click', () => handleDeleteIdImage(student, close));
   };
 
   const renderGrid = async () => {
@@ -640,15 +847,16 @@ async function initAdminStudentIds() {
     grid.innerHTML = filtered.map((s) => {
       const st = getDisplayState(s);
       const course = `${s.department || '—'} · Sem ${s.semester || '—'}`;
+      const collegeName = s.college_name || 'S.G. Balekundri Institute of Technology';
       const isPdf = (s.id_card_path || '').toLowerCase().endsWith('.pdf');
       return `
         <article class="student-id-card">
-          <div class="student-id-thumb-wrap" data-user-id="${s.user_id}" title="${s.id_card_path ? 'Click to view full size' : 'Awaiting ID Upload'}">
+          <div class="student-id-thumb-wrap" data-user-id="${s.user_id}" title="${s.id_card_path ? 'Click to view full size' : st.label}">
             ${s.id_card_path
               ? (isPdf
                   ? '<span class="badge badge-info">PDF ID Document</span><span class="student-id-zoom-hint">View Full Size</span>'
                   : `<img class="student-id-thumb" data-path="${escapeHtml(s.id_card_path)}" data-user-id="${s.user_id}" alt="ID Card of ${escapeHtml(s.full_name)}"><span class="student-id-zoom-hint">View Full Size</span>`)
-              : '<span class="text-small text-muted">Awaiting ID Upload</span>'}
+              : `<span class="text-small text-muted">${st.key === 'Rejected' ? 'ID Upload Required' : 'Awaiting ID Upload'}</span>`}
           </div>
           <div class="student-id-header">
             <h3 class="student-id-name" title="${escapeHtml(s.full_name)}">${escapeHtml(s.full_name)}</h3>
@@ -657,11 +865,15 @@ async function initAdminStudentIds() {
           <div class="student-id-details">
             <div class="student-id-row"><span class="student-id-label">USN:</span><span class="student-id-val">${escapeHtml(s.usn)}</span></div>
             <div class="student-id-row"><span class="student-id-label">Course:</span><span class="student-id-val" title="${escapeHtml(course)}">${escapeHtml(course)}</span></div>
+            <div class="student-id-row"><span class="student-id-label">College:</span><span class="student-id-val" title="${escapeHtml(collegeName)}">${escapeHtml(collegeName)}</span></div>
             <div class="student-id-row"><span class="student-id-label">Email:</span><span class="student-id-val" title="${escapeHtml(s.email)}">${escapeHtml(s.email)}</span></div>
           </div>
-          <div class="student-id-actions">
-            <button type="button" class="btn btn-primary btn-sm view-student-id-btn" data-user-id="${s.user_id}">View Full Size</button>
+          <div class="student-id-actions" style="flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-sm view-student-id-btn" data-user-id="${s.user_id}">View Full Size</button>
             ${s.id_card_path ? `<button type="button" class="btn btn-secondary btn-sm open-original-id-btn" data-path="${escapeHtml(s.id_card_path)}">Open Original</button>` : ''}
+            ${s.id_card_path ? `<button type="button" class="btn btn-primary btn-sm card-approve-btn" data-user-id="${s.user_id}">Approve</button>` : ''}
+            <button type="button" class="btn btn-secondary btn-sm card-reject-btn" data-user-id="${s.user_id}">Reject</button>
+            ${s.id_card_path ? `<button type="button" class="btn btn-danger btn-sm card-delete-id-btn" data-user-id="${s.user_id}">Delete ID</button>` : ''}
           </div>
         </article>
       `;
@@ -676,16 +888,9 @@ async function initAdminStudentIds() {
       }
     });
 
-    grid.querySelectorAll('.student-id-thumb-wrap').forEach((wrapEl) => {
-      wrapEl.addEventListener('click', () => {
-        const student = filtered.find((x) => Number(x.user_id) === Number(wrapEl.dataset.userId));
-        if (student) openStudentModal(student);
-      });
-    });
-
-    grid.querySelectorAll('.view-student-id-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const student = filtered.find((x) => Number(x.user_id) === Number(btn.dataset.userId));
+    grid.querySelectorAll('.student-id-thumb-wrap, .view-student-id-btn').forEach((el) => {
+      el.addEventListener('click', () => {
+        const student = filtered.find((x) => Number(x.user_id) === Number(el.dataset.userId));
         if (student) openStudentModal(student);
       });
     });
@@ -699,6 +904,27 @@ async function initAdminStudentIds() {
         } catch (err) {
           showToast(err.message, 'error');
         }
+      });
+    });
+
+    grid.querySelectorAll('.card-approve-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const student = filtered.find((x) => Number(x.user_id) === Number(btn.dataset.userId));
+        if (student) handleApprove(student);
+      });
+    });
+
+    grid.querySelectorAll('.card-reject-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const student = filtered.find((x) => Number(x.user_id) === Number(btn.dataset.userId));
+        if (student) handleRejectOrReupload(student);
+      });
+    });
+
+    grid.querySelectorAll('.card-delete-id-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const student = filtered.find((x) => Number(x.user_id) === Number(btn.dataset.userId));
+        if (student) handleDeleteIdImage(student);
       });
     });
   };
@@ -725,6 +951,17 @@ async function initAdminStudentIds() {
   searchInput.addEventListener('input', renderGrid);
   statusFilter.addEventListener('change', renderGrid);
   refreshBtn?.addEventListener('click', loadAll);
+  historyBtn?.addEventListener('click', openAuditHistoryModal);
+
+  if (!window._campusAdminStudentIdsRealtime) {
+    window._campusAdminStudentIdsRealtime = supabase
+      .channel('admin-student-ids-sync')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'student_verifications' }, () => {
+        loadAll();
+      })
+      .subscribe();
+  }
+
   await loadAll();
 }
 

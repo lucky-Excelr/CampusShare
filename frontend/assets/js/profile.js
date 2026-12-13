@@ -63,10 +63,15 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <div class="card mt-4 mb-4" style="border-color:var(--border);">
                   <div class="flex-between mb-2">
                     <h3 style="margin:0;">College ID Verification</h3>
-                    <span class="badge ${statusBadgeClass(idState.verification_status)}">${escapeHtml(idState.verification_status)}</span>
+                    <span class="badge ${statusBadgeClass(idState.verification_status)}">${escapeHtml(idState.verification_status === 'reupload_required' ? 'Re-Upload Required' : idState.verification_status)}</span>
                   </div>
                   ${idState.submitted_at ? `<p class="text-small text-muted mb-2">Submitted on: <strong>${escapeHtml(formatDateTime(idState.submitted_at))}</strong></p>` : ''}
-                  ${idState.admin_notes && idState.verification_status === 'Rejected' ? `<div class="alert alert-error mb-3">${escapeHtml(idState.admin_notes)}</div>` : ''}
+                  ${(idState.verification_status === 'reupload_required' || idState.verification_status === 'Rejected') ? `
+                    <div class="alert alert-error mb-3">
+                      <div><strong>Your College ID verification requires a new upload. Please upload your College ID again.</strong></div>
+                      ${idState.admin_notes ? `<div class="mt-1 text-small">Reason: ${escapeHtml(idState.admin_notes)}</div>` : ''}
+                    </div>
+                  ` : ''}
                   <div id="current-id-preview-wrap" class="mb-3">
                     ${idState.id_card_path ? '<p class="text-small text-muted">Loading College ID preview...</p>' : '<p class="text-small text-muted">No College ID image on file.</p>'}
                   </div>
@@ -234,12 +239,23 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
           }
           setButtonLoading(btn, true, 'Uploading...');
+          let uploadedPath = null;
           try {
-            const idCardPath = await uploadImageToBucket('id-cards', user.auth_user_id, file);
+            uploadedPath = await uploadImageToBucket('id-cards', user.auth_user_id, file);
             const { data: subRes, error: subErr } = await supabase.rpc('submit_student_id_card', {
-              p_id_card_path: idCardPath,
+              p_id_card_path: uploadedPath,
             });
-            if (subErr) throw subErr;
+            if (subErr) {
+              // Clean up newly uploaded file if database update fails
+              if (uploadedPath) {
+                await supabase.storage.from('id-cards').remove([uploadedPath]).catch(() => {});
+              }
+              throw subErr;
+            }
+            const prevPath = subRes?.previous_id_card_path;
+            if (prevPath && prevPath !== uploadedPath && prevPath.startsWith(`${user.auth_user_id}/`)) {
+              await supabase.storage.from('id-cards').remove([prevPath]).catch(() => {});
+            }
             showToast(subRes?.message || 'Your College ID has been submitted for verification.');
             load();
           } catch (err) {
@@ -320,4 +336,27 @@ document.addEventListener('DOMContentLoaded', async () => {
   };
 
   await load();
+
+  const isSelf = !targetId || Number(targetId) === Number(user.id);
+  if (isSelf && user.role === 'student') {
+    const verifChannel = supabase
+      .channel(`profile-id-sync-${user.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'student_verifications',
+          filter: `user_id=eq.${user.id}`,
+        },
+        () => {
+          load();
+        },
+      )
+      .subscribe();
+
+    window.addEventListener('beforeunload', () => {
+      supabase.removeChannel(verifChannel).catch(() => {});
+    });
+  }
 });
