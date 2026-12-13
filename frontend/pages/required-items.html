@@ -86,7 +86,7 @@
             <div class="field-error" data-error-for="pickup_location"></div>
           </div>
         </div>
-        <div class="form-row form-row-3">
+        <div class="form-row form-row-2">
           <div class="form-group">
             <label class="form-label" for="duration_value">Duration</label>
             <input class="input" type="number" id="duration_value" name="duration_value" min="1" value="2" required>
@@ -98,11 +98,32 @@
               <option value="hours">Hours</option>
             </select>
           </div>
-          <div class="form-group">
-            <label class="form-label" for="budget_amount">Budget (₹ / day or hr)</label>
-            <input class="input" type="number" id="budget_amount" name="budget_amount" min="0" placeholder="50" required>
-            <div class="field-error" data-error-for="budget_amount"></div>
+        </div>
+        <div class="form-group">
+          <div class="budget-range-box">
+            <div class="budget-range-header">
+              <label class="form-label" style="margin:0;">Budget Range</label>
+              <span id="budget-range-display" class="budget-range-value">₹0 – ₹2000</span>
+            </div>
+            <div class="dual-range-wrap">
+              <div class="dual-range-track">
+                <div id="budget-range-fill" class="dual-range-fill" style="left:0%;right:0%;"></div>
+              </div>
+              <input type="range" id="budget_min_range" class="dual-range-input" min="0" max="2000" step="10" value="0" aria-label="Minimum Budget Slider">
+              <input type="range" id="budget_max_range" class="dual-range-input" min="0" max="2000" step="10" value="2000" aria-label="Maximum Budget Slider">
+            </div>
+            <div class="budget-range-inputs">
+              <div>
+                <label class="budget-range-field-label" for="budget_min">Minimum Budget (₹)</label>
+                <input class="input" type="number" id="budget_min" name="budget_min" min="0" max="2000" step="1" value="0" required>
+              </div>
+              <div>
+                <label class="budget-range-field-label" for="budget_max">Maximum Budget (₹)</label>
+                <input class="input" type="number" id="budget_max" name="budget_max" min="0" max="2000" step="1" value="2000" required>
+              </div>
+            </div>
           </div>
+          <div class="field-error" data-error-for="budget_range"></div>
         </div>
         <div class="form-group">
           <label class="form-label" for="reference_photo">Reference Photo (optional)</label>

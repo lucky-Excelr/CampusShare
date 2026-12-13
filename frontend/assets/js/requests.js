@@ -67,7 +67,7 @@ async function initRequiredBoard(user) {
             <h3>${escapeHtml(r.item_name)}</h3>
             <p class="text-small text-secondary">${escapeHtml(r.description.slice(0, 100))}${r.description.length > 100 ? '...' : ''}</p>
             <div class="text-small text-muted">Qty: ${r.quantity} · Needed: ${formatDateTime(r.required_date)}</div>
-            <div class="text-price">Budget ${formatCurrency(r.budget_amount)} / ${escapeHtml(r.budget_unit)}</div>
+            <div class="text-price">Budget ${r.budget_min != null && r.budget_max != null ? `${formatCurrency(r.budget_min)} – ${formatCurrency(r.budget_max)}` : ((r.additional_notes || '').match(/Budget Range:\s*(₹\d+\s*–\s*₹\d+)/)?.[1] || formatCurrency(r.budget_amount))}</div>
             <div class="mt-2">
               <a href="request-details.html?id=${r.id}" class="btn ${isMine ? 'btn-primary' : 'btn-accent'} btn-sm btn-full">
                 ${isMine ? 'View Offers' : 'Respond to Request'}
@@ -86,8 +86,78 @@ async function initRequiredBoard(user) {
   mineCheck.addEventListener('change', loadRequests);
 
   const form = document.getElementById('post-request-form');
+  const minRangeEl = document.getElementById('budget_min_range');
+  const maxRangeEl = document.getElementById('budget_max_range');
+  const minInputEl = document.getElementById('budget_min');
+  const maxInputEl = document.getElementById('budget_max');
+  const rangeDisplayEl = document.getElementById('budget-range-display');
+  const rangeFillEl = document.getElementById('budget-range-fill');
+  const rangeErrEl = form.querySelector('[data-error-for="budget_range"]');
+
+  const validateBudgetRange = (minRaw, maxRaw) => {
+    const minStr = String(minRaw ?? '').trim();
+    const maxStr = String(maxRaw ?? '').trim();
+    if (minStr === '' || maxStr === '') return 'Budget must be between ₹0 and ₹2,000.';
+    const minVal = Number(minStr);
+    const maxVal = Number(maxStr);
+    if (Number.isNaN(minVal) || Number.isNaN(maxVal) || minVal < 0 || maxVal > 2000) {
+      return 'Budget must be between ₹0 and ₹2,000.';
+    }
+    if (minVal > maxVal) {
+      return 'Minimum budget cannot exceed maximum budget.';
+    }
+    return null;
+  };
+
+  const syncBudgetUI = (minVal, maxVal) => {
+    const safeMin = Math.min(2000, Math.max(0, Math.round(minVal)));
+    const safeMax = Math.min(2000, Math.max(safeMin, Math.round(maxVal)));
+    if (minRangeEl) {
+      minRangeEl.max = '2000';
+      minRangeEl.value = String(safeMin);
+    }
+    if (maxRangeEl) {
+      maxRangeEl.max = '2000';
+      maxRangeEl.value = String(safeMax);
+    }
+    if (minInputEl) minInputEl.value = String(safeMin);
+    if (maxInputEl) maxInputEl.value = String(safeMax);
+    if (rangeDisplayEl) rangeDisplayEl.textContent = `₹${safeMin} – ₹${safeMax}`;
+    if (rangeFillEl) {
+      rangeFillEl.style.left = `${(safeMin / 2000) * 100}%`;
+      rangeFillEl.style.right = `${100 - (safeMax / 2000) * 100}%`;
+    }
+    if (rangeErrEl) rangeErrEl.textContent = '';
+  };
+
+  if (minRangeEl && maxRangeEl && minInputEl && maxInputEl) {
+    minRangeEl.addEventListener('input', () => {
+      const nextMin = Math.min(Number(minRangeEl.value), Number(maxRangeEl.value));
+      syncBudgetUI(nextMin, Number(maxRangeEl.value));
+    });
+    maxRangeEl.addEventListener('input', () => {
+      const nextMax = Math.max(Number(maxRangeEl.value), Number(minRangeEl.value));
+      syncBudgetUI(Number(minRangeEl.value), nextMax);
+    });
+    const handleManualInput = () => {
+      const err = validateBudgetRange(minInputEl.value, maxInputEl.value);
+      if (err) {
+        if (rangeErrEl) rangeErrEl.textContent = err;
+        return;
+      }
+      syncBudgetUI(Number(minInputEl.value), Number(maxInputEl.value));
+    };
+    minInputEl.addEventListener('input', handleManualInput);
+    maxInputEl.addEventListener('input', handleManualInput);
+    minInputEl.addEventListener('blur', handleManualInput);
+    maxInputEl.addEventListener('blur', handleManualInput);
+    syncBudgetUI(0, 2000);
+  }
+
+  let isSubmitting = false;
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     const btn = document.getElementById('post-request-submit');
     const alertBox = document.getElementById('post-request-alert');
     alertBox.innerHTML = '';
@@ -105,8 +175,9 @@ async function initRequiredBoard(user) {
     const required_date = form.required_date.value;
     const duration_value = Math.max(1, Number(form.duration_value.value || 1));
     const duration_unit = form.duration_unit.value === 'hours' ? 'hours' : 'days';
-    const budget_amount = form.budget_amount.value;
-    const budget_unit = form.budget_unit.value === 'hour' ? 'hour' : 'day';
+    const budgetMinRaw = minInputEl ? minInputEl.value : '0';
+    const budgetMaxRaw = maxInputEl ? maxInputEl.value : '500';
+    const budget_unit = duration_unit === 'hours' ? 'hour' : 'day';
     const pickup_location = form.pickup_location.value.trim();
     const additional_notes = form.additional_notes?.value.trim() || '';
     const refFile = form.reference_photo?.files?.[0];
@@ -117,7 +188,8 @@ async function initRequiredBoard(user) {
     if (!required_date || new Date(required_date).getTime() < Date.now() - 3600000) {
       errors.required_date = 'Please pick a valid required date/time.';
     }
-    if (budget_amount === '' || Number(budget_amount) < 0) errors.budget_amount = 'Budget must be 0 or greater.';
+    const budgetErr = validateBudgetRange(budgetMinRaw, budgetMaxRaw);
+    if (budgetErr) errors.budget_range = budgetErr;
     if (pickup_location.length < 3) errors.pickup_location = 'Please enter a campus pickup location.';
 
     if (Object.keys(errors).length > 0) {
@@ -126,13 +198,17 @@ async function initRequiredBoard(user) {
       return;
     }
 
+    const budget_min = Number(Number(budgetMinRaw).toFixed(2));
+    const budget_max = Number(Number(budgetMaxRaw).toFixed(2));
+
+    isSubmitting = true;
     setButtonLoading(btn, true, 'Posting...');
     try {
       const reference_photo = refFile
         ? await uploadImageToBucket('request-images', user.auth_user_id, refFile)
         : null;
 
-      const { error } = await supabase.from('required_item_requests').insert({
+      const basePayload = {
         requester_id: user.id,
         category_id: category_id > 0 ? category_id : null,
         item_name,
@@ -142,21 +218,39 @@ async function initRequiredBoard(user) {
         required_date: new Date(required_date).toISOString(),
         duration_value,
         duration_unit,
-        budget_amount: Number(Number(budget_amount).toFixed(2)),
+        budget_amount: budget_max,
         budget_unit,
         pickup_location,
         additional_notes: additional_notes || null,
         status: 'Open',
+      };
+
+      let { error } = await supabase.from('required_item_requests').insert({
+        ...basePayload,
+        budget_min,
+        budget_max,
       });
+
+      // Graceful fallback if 020_request_budget_range.sql hasn't been executed in Supabase yet
+      if (error && (error.code === 'PGRST204' || /budget_(min|max)/i.test(error.message || ''))) {
+        const rangeNote = `Budget Range: ₹${Math.round(budget_min)} – ₹${Math.round(budget_max)}`;
+        const fallbackRes = await supabase.from('required_item_requests').insert({
+          ...basePayload,
+          additional_notes: additional_notes ? `${additional_notes} | ${rangeNote}` : rangeNote,
+        });
+        error = fallbackRes.error;
+      }
       if (error) throw error;
 
       showToast('Request posted to the Required Item Board!');
       modal.classList.add('hidden');
       form.reset();
+      syncBudgetUI(0, 2000);
       await loadRequests();
     } catch (err) {
       alertBox.innerHTML = `<div class="alert alert-error">${escapeHtml(err.message)}</div>`;
     } finally {
+      isSubmitting = false;
       setButtonLoading(btn, false);
     }
   });
@@ -196,7 +290,7 @@ async function initRequestDetails(user) {
               <div class="price-row"><span>Required From</span><span>${formatDateTime(req.required_date)}</span></div>
               <div class="price-row"><span>Duration</span><span>${req.duration_value} ${escapeHtml(req.duration_unit)}</span></div>
               <div class="price-row"><span>Campus Pickup</span><span>${escapeHtml(req.pickup_location)}</span></div>
-              <div class="price-row total"><span>Target Budget</span><span>${formatCurrency(req.budget_amount)} / ${escapeHtml(req.budget_unit)}</span></div>
+              <div class="price-row total"><span>Target Budget Range</span><span>${req.budget_min != null && req.budget_max != null ? `${formatCurrency(req.budget_min)} – ${formatCurrency(req.budget_max)}` : ((req.additional_notes || '').match(/Budget Range:\s*(₹\d+\s*–\s*₹\d+)/)?.[1] || formatCurrency(req.budget_amount))}</span></div>
             </div>
             ${is_requester && ['Open', 'Offers Received'].includes(req.status) ? `
               <div class="flex-gap mt-3">

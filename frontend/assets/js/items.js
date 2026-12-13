@@ -184,7 +184,7 @@ async function initDashboard(user) {
           </div>
           <h3 class="mb-2">${escapeHtml(r.item_name)}</h3>
           <p class="text-small text-secondary">${escapeHtml(r.description.slice(0, 80))}${r.description.length > 80 ? '...' : ''}</p>
-          <div class="text-price">Budget ${formatCurrency(r.budget_amount)} / ${escapeHtml(r.budget_unit)}</div>
+          <div class="text-price">Budget ${r.budget_min != null && r.budget_max != null ? `${formatCurrency(r.budget_min)} – ${formatCurrency(r.budget_max)}` : formatCurrency(r.budget_amount)}</div>
         </a>
       `).join('');
     }

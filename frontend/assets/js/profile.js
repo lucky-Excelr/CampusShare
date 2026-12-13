@@ -4,12 +4,15 @@
 import {
   supabase,
   escapeHtml,
+  formatDateTime,
   statusBadgeClass,
   showToast,
   setButtonLoading,
   initStudentShell,
   renderItemCard,
   uploadImageToBucket,
+  getSignedStorageUrl,
+  validateProductImageFile,
 } from './api.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -27,6 +30,19 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (error) throw error;
 
       const { profile: p, is_self, listings, reviews } = data;
+      let idState = {
+        reupload_enabled: true,
+        verification_status: p.verification_status,
+        id_card_path: null,
+        submitted_at: null,
+        admin_notes: null,
+      };
+      if (is_self && p.role === 'student') {
+        const { data: stData, error: stErr } = await supabase.rpc('get_my_id_verification_state');
+        if (!stErr && stData) {
+          idState = { ...idState, ...stData };
+        }
+      }
 
       mount.innerHTML = `
         <div class="two-col-grid">
@@ -43,17 +59,33 @@ document.addEventListener('DOMContentLoaded', async () => {
                 </div>
               </div>
 
-              ${is_self && p.verification_status !== 'Verified' ? `
-                <div class="card mb-4" style="border-color:var(--warning);">
-                  <h3 class="mb-2">College ID Verification</h3>
-                  <p class="text-small text-muted mb-3">Upload or re-submit your college ID card (JPG, PNG, WEBP, max 2 MB) for admin approval.</p>
-                  <form id="reupload-id-form" class="flex-gap" style="align-items:flex-end;">
-                    <div class="form-group" style="flex:1;min-width:220px;margin-bottom:0;">
-                      <label class="form-label" for="reupload_id_card">College ID Card Image</label>
-                      <input class="input" type="file" id="reupload_id_card" name="id_card" accept="image/jpeg,image/png,image/webp" required>
-                    </div>
-                    <button type="submit" id="reupload-id-btn" class="btn btn-primary">Submit ID Card</button>
-                  </form>
+              ${is_self && p.role === 'student' ? `
+                <div class="card mt-4 mb-4" style="border-color:var(--border);">
+                  <div class="flex-between mb-2">
+                    <h3 style="margin:0;">College ID Verification</h3>
+                    <span class="badge ${statusBadgeClass(idState.verification_status)}">${escapeHtml(idState.verification_status)}</span>
+                  </div>
+                  ${idState.submitted_at ? `<p class="text-small text-muted mb-2">Submitted on: <strong>${escapeHtml(formatDateTime(idState.submitted_at))}</strong></p>` : ''}
+                  ${idState.admin_notes && idState.verification_status === 'Rejected' ? `<div class="alert alert-error mb-3">${escapeHtml(idState.admin_notes)}</div>` : ''}
+                  <div id="current-id-preview-wrap" class="mb-3">
+                    ${idState.id_card_path ? '<p class="text-small text-muted">Loading College ID preview...</p>' : '<p class="text-small text-muted">No College ID image on file.</p>'}
+                  </div>
+                  ${idState.reupload_enabled ? `
+                    <p class="text-small text-muted mb-2">Upload JPG, JPEG, PNG, or WEBP (max 100 KB). Submitting sets status to Pending for admin verification.</p>
+                    <form id="reupload-id-form">
+                      <div class="form-group">
+                        <label class="form-label" for="reupload_id_card">Select College ID Card Image</label>
+                        <input class="input" type="file" id="reupload_id_card" name="id_card" accept="image/jpeg,image/png,image/webp" required>
+                        <div id="reupload-id-error" class="field-error"></div>
+                      </div>
+                      <div id="reupload-id-preview" class="mb-3 hidden"></div>
+                      <button type="submit" id="reupload-id-btn" class="btn btn-primary btn-sm">
+                        ${idState.id_card_path ? 'Replace ID' : 'Upload College ID'}
+                      </button>
+                    </form>
+                  ` : `
+                    <div class="alert alert-warning" style="margin:0;">College ID re-upload is currently closed.</div>
+                  `}
                 </div>
               ` : ''}
 
@@ -123,8 +155,50 @@ document.addEventListener('DOMContentLoaded', async () => {
         </div>
       `;
 
+      if (is_self && idState.id_card_path) {
+        const curWrap = document.getElementById('current-id-preview-wrap');
+        if (curWrap) {
+          try {
+            const signedUrl = await getSignedStorageUrl(idState.id_card_path, 180);
+            if (signedUrl) {
+              curWrap.innerHTML = `<img src="${escapeHtml(signedUrl)}" alt="Your College ID" style="max-width:260px;max-height:150px;width:auto;height:auto;object-fit:contain;border-radius:10px;border:1px solid var(--border);display:block;">`;
+            } else {
+              curWrap.innerHTML = '<p class="text-small text-muted">College ID image unavailable.</p>';
+            }
+          } catch {
+            curWrap.innerHTML = '<p class="text-small text-muted">Unable to load College ID preview.</p>';
+          }
+        }
+      }
+
       const reuploadForm = document.getElementById('reupload-id-form');
       if (reuploadForm) {
+        const fileInput = document.getElementById('reupload_id_card');
+        const previewEl = document.getElementById('reupload-id-preview');
+        const errEl = document.getElementById('reupload-id-error');
+
+        fileInput?.addEventListener('change', () => {
+          if (errEl) errEl.textContent = '';
+          if (previewEl) {
+            previewEl.innerHTML = '';
+            previewEl.classList.add('hidden');
+          }
+          const file = fileInput.files?.[0];
+          if (!file) return;
+          const valErr = validateProductImageFile(file);
+          if (valErr) {
+            if (errEl) errEl.textContent = valErr;
+            showToast(valErr, 'error');
+            fileInput.value = '';
+            return;
+          }
+          if (previewEl) {
+            const objUrl = URL.createObjectURL(file);
+            previewEl.innerHTML = `<div class="text-small text-muted mb-1">New ID Preview:</div><img src="${objUrl}" alt="New College ID Preview" style="max-width:260px;max-height:150px;width:auto;height:auto;object-fit:contain;border-radius:10px;border:1px solid var(--border);">`;
+            previewEl.classList.remove('hidden');
+          }
+        });
+
         reuploadForm.addEventListener('submit', async (e) => {
           e.preventDefault();
           const btn = document.getElementById('reupload-id-btn');
@@ -133,14 +207,20 @@ document.addEventListener('DOMContentLoaded', async () => {
             showToast('Please select your college ID card image.', 'error');
             return;
           }
+          const valErr = validateProductImageFile(file);
+          if (valErr) {
+            if (errEl) errEl.textContent = valErr;
+            showToast(valErr, 'error');
+            return;
+          }
           setButtonLoading(btn, true, 'Uploading...');
           try {
             const idCardPath = await uploadImageToBucket('id-cards', user.auth_user_id, file);
-            const { error: subErr } = await supabase.rpc('submit_student_id_card', {
+            const { data: subRes, error: subErr } = await supabase.rpc('submit_student_id_card', {
               p_id_card_path: idCardPath,
             });
             if (subErr) throw subErr;
-            showToast('ID card submitted for admin verification.');
+            showToast(subRes?.message || 'Your College ID has been submitted for verification.');
             load();
           } catch (err) {
             showToast(err.message, 'error');

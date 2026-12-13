@@ -383,6 +383,49 @@ async function initAdminDashboard() {
 async function initAdminVerifications() {
   const tbody = document.getElementById('verifications-body');
   const filter = document.getElementById('verif-status-filter');
+  const reuploadBadge = document.getElementById('temp-id-reupload-badge');
+  const reuploadToggle = document.getElementById('temp-id-reupload-toggle');
+  let reuploadEnabled = true;
+
+  const loadReuploadSetting = async () => {
+    if (!reuploadBadge || !reuploadToggle) return;
+    try {
+      const { data: settingRow, error: sErr } = await supabase
+        .from('app_settings')
+        .select('value_bool')
+        .eq('key', 'temp_id_reupload_enabled')
+        .maybeSingle();
+      if (sErr) throw sErr;
+      reuploadEnabled = settingRow ? Boolean(settingRow.value_bool) : true;
+      reuploadBadge.className = `badge ${reuploadEnabled ? 'badge-success' : 'badge-error'}`;
+      reuploadBadge.textContent = reuploadEnabled ? 'Enabled' : 'Disabled';
+      reuploadToggle.textContent = reuploadEnabled ? 'Disable Re-Upload' : 'Enable Re-Upload';
+      reuploadToggle.disabled = false;
+    } catch {
+      reuploadBadge.className = 'badge badge-neutral';
+      reuploadBadge.textContent = 'Default (Enabled)';
+      reuploadToggle.disabled = false;
+    }
+  };
+
+  if (reuploadToggle) {
+    reuploadToggle.addEventListener('click', async () => {
+      setButtonLoading(reuploadToggle, true, 'Saving...');
+      try {
+        const nextVal = !reuploadEnabled;
+        const { data: res, error } = await supabase.rpc('admin_set_id_reupload_enabled', {
+          p_enabled: nextVal,
+        });
+        if (error) throw error;
+        showToast(res?.message || 'Setting updated.');
+        await loadReuploadSetting();
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        setButtonLoading(reuploadToggle, false);
+      }
+    });
+  }
 
   const load = async () => {
     try {
@@ -451,6 +494,7 @@ async function initAdminVerifications() {
   };
 
   filter.addEventListener('change', load);
+  await loadReuploadSetting();
   await load();
 }
 
