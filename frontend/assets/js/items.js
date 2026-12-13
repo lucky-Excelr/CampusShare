@@ -15,6 +15,7 @@ import {
   showFieldErrors,
   initStudentShell,
   renderItemCard,
+  renderRequestCardMedia,
   renderSkeletonGrid,
   uploadImageToBucket,
   validateProductImageFile,
@@ -177,16 +178,24 @@ async function initDashboard(user) {
     } else {
       if (reqSection) reqSection.classList.remove('hidden');
       reqMount.innerHTML = reqs.map((r) => `
-        <a href="request-details.html?id=${r.id}" class="card" style="text-decoration:none;color:inherit;">
-          <div class="flex-between mb-2">
-            <span class="badge ${statusBadgeClass(r.status)}">${escapeHtml(r.status)}</span>
-            <span class="text-small text-muted">${r.offer_count} offers</span>
-          </div>
-          <h3 class="mb-2">${escapeHtml(r.item_name)}</h3>
-          <p class="text-small text-secondary">${escapeHtml(r.description.slice(0, 80))}${r.description.length > 80 ? '...' : ''}</p>
-          <div class="text-price">Budget ${r.budget_min != null && r.budget_max != null ? `${formatCurrency(r.budget_min)} – ${formatCurrency(r.budget_max)}` : formatCurrency(r.budget_amount)}</div>
-        </a>
+        <div class="card" style="display:flex;flex-direction:column;gap:8px;">
+          ${renderRequestCardMedia(r)}
+          <h3 style="margin:4px 0 0;"><a href="request-details.html?id=${r.id}" style="color:inherit;text-decoration:none;">${escapeHtml(r.item_name)}</a></h3>
+          <div class="text-small text-muted">${escapeHtml(r.category_name || 'Any Category')} · ${r.offer_count} offer(s)</div>
+          <p class="text-small text-secondary" style="margin:0;">${escapeHtml(r.description.slice(0, 80))}${r.description.length > 80 ? '...' : ''}</p>
+          <div class="text-small text-muted">Requested by ${escapeHtml(r.requester_name || 'Student')}${r.requester_department ? ` (${escapeHtml(r.requester_department)})` : ''}</div>
+          <div class="text-price">Budget ${r.budget_min != null && r.budget_max != null ? `${formatCurrency(r.budget_min)} – ${formatCurrency(r.budget_max)}` : ((r.additional_notes || '').match(/Budget Range:\s*(₹\d+\s*–\s*₹\d+)/)?.[1] || formatCurrency(r.budget_amount))}</div>
+          <a href="request-details.html?id=${r.id}" class="btn btn-secondary btn-sm btn-full mt-2">View Request</a>
+        </div>
       `).join('');
+    }
+    if (!window._campusHomeReqRealtime) {
+      window._campusHomeReqRealtime = supabase
+        .channel('home-required-requests-sync')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'required_item_requests' }, () => {
+          initDashboard(user);
+        })
+        .subscribe();
     }
   } catch {
     if (reqSection) reqSection.classList.add('hidden');

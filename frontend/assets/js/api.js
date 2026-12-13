@@ -680,6 +680,60 @@ export async function initStudentShell(activeKey, { requireAuth = true } = {}) {
 }
 
 /**
+ * Opens a clean modal preview for any image URL.
+ */
+export function openImagePreviewModal(src, title = 'Image Preview') {
+  const existing = document.getElementById('global-img-preview-modal');
+  if (existing) existing.remove();
+
+  const modal = document.createElement('div');
+  modal.id = 'global-img-preview-modal';
+  modal.className = 'modal-backdrop';
+  modal.innerHTML = `
+    <div class="modal-card" style="max-width:640px;">
+      <div class="flex-between mb-3">
+        <h3 style="margin:0;">${escapeHtml(title)}</h3>
+        <button type="button" id="close-global-img-preview" class="btn btn-secondary btn-sm">Close</button>
+      </div>
+      <div style="text-align:center;">
+        <img src="${escapeHtml(src)}" alt="${escapeHtml(title)}" onerror="this.src='${PLACEHOLDER_IMG}'" style="max-width:100%;max-height:70vh;width:auto;height:auto;border-radius:12px;object-fit:contain;border:1px solid var(--border);">
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+
+  const close = () => modal.remove();
+  modal.querySelector('#close-global-img-preview').addEventListener('click', close);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) close();
+  });
+}
+
+document.addEventListener('click', (e) => {
+  const trigger = e.target.closest('.req-card-media-btn');
+  if (!trigger) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const src = trigger.dataset.src || PLACEHOLDER_IMG;
+  const title = trigger.dataset.title || 'Request Image';
+  openImagePreviewModal(src, title);
+});
+
+/**
+ * Renders a consistent, clickable 4:3 request card image (with placeholder fallback).
+ */
+export function renderRequestCardMedia(req) {
+  const imgSrc = assetUrl(req.reference_photo);
+  const title = req.item_name || 'Required Item';
+  return `
+    <button type="button" class="item-card-media req-card-media-btn" data-src="${escapeHtml(imgSrc)}" data-title="${escapeHtml(title)}" style="width:100%;padding:0;border:none;border-radius:12px;cursor:pointer;display:block;text-align:left;" title="Click to preview image">
+      <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(title)}" loading="lazy" onerror="this.src='${PLACEHOLDER_IMG}'">
+      <span class="badge ${statusBadgeClass(req.status)} item-card-badge">${escapeHtml(req.status)}</span>
+    </button>
+  `;
+}
+
+/**
  * Renders a reusable item product card HTML string.
  */
 export function renderItemCard(item, { showAvailabilityBadge = true } = {}) {
